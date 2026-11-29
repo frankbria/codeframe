@@ -145,6 +145,18 @@ def test_the_run_command_names_the_trusted_first_record(tmp_path):
     assert "cf proof rebaseline REQ-0001" in result.output
 
 
+def test_the_json_run_document_lists_the_trusted_first_record(tmp_path):
+    import json
+
+    _repo(tmp_path, ReqStatus.SATISFIED)
+
+    result = CliRunner().invoke(app, ["proof", "run", "--full", "--json", "-w", str(tmp_path)])
+
+    assert result.exit_code == 0, result.output
+    doc = json.loads(result.stdout)
+    assert doc["baselined"] == [{"req_id": "REQ-0001", "tests": ["test_cart_total"]}]
+
+
 # --- 1b. A partial fingerprint ------------------------------------------------
 
 

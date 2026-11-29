@@ -309,7 +309,10 @@ longer matches the one recorded when the requirement was accepted, which fail
 even though pytest passed them (restore them, or `cf proof rebaseline`). It
 also lists `unfingerprinted`: named tests of a requirement the run satisfied that
 could not be located statically, so a later weakening of them will not be
-caught. Both are lists of `{"req_id": "REQ-0001", "tests": ["test_name", ...]}`,
+caught. And `baselined`: named tests whose first fingerprint the run recorded
+on a requirement that was already satisfied, so the record trusts the body as it
+is now (review it; `cf proof rebaseline` if it was weakened). All three are lists
+of `{"req_id": "REQ-0001", "tests": ["test_name", ...]}`,
 one entry per requirement, sorted by `req_id`, and empty when there is nothing
 to report.
 

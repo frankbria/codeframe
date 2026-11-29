@@ -16,7 +16,8 @@
     "description",
     "requirements",
     "changed_tests",
-    "unfingerprinted"
+    "unfingerprinted",
+    "baselined"
   ],
   "properties": {
     "schema_version": {
@@ -121,6 +122,11 @@
     },
     "unfingerprinted": {
       "description": "Named tests of a requirement this run satisfied that could not be located statically, so no body was recorded and a later weakening will not be caught (pytest still judges them). One entry per requirement, sorted by req_id; empty when none.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/testsByRequirement"}
+    },
+    "baselined": {
+      "description": "Named tests whose first fingerprint this run recorded on a requirement that was already satisfied (#1575): the record trusts the body as it is now, so review it and `cf proof rebaseline` if it may have been weakened. One entry per requirement, sorted by req_id; empty when none.",
       "type": "array",
       "items": {"$ref": "#/$defs/testsByRequirement"}
     }

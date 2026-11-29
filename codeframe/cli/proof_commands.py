@@ -468,6 +468,7 @@ def run(
             description=None if results else diagnostics.describe(),
             changed_tests=diagnostics.changed_tests,
             unfingerprinted=diagnostics.unfingerprinted,
+            baselined=diagnostics.baselined,
         ))
 
     def _stop_nothing_verified() -> None:
