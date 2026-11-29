@@ -13,7 +13,9 @@ you capture or ratchet:
 ```bash
 cf proof ratchet                     # or: cf proof capture ...
 cf proof run --full                  # records evidence; satisfied requirements
-git add -f .codeframe/state.db tests/proof/
+git add -f .codeframe/state.db
+# Tests that cf proof capture drafted, if any (a ratchet-only ledger has none).
+if [ -d tests/proof ]; then git add tests/proof/; fi
 git commit -m "proof: commit the requirement ledger"
 ```
 

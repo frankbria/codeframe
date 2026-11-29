@@ -34,6 +34,12 @@ def _workflow() -> dict:
     return yaml.safe_load(blocks[0])
 
 
+def _setup_script() -> str:
+    """The doc's "What you need first" bash block, run verbatim by the fixture."""
+    section = DOC.read_text(encoding="utf-8").split("## What you need first", 1)[1]
+    return re.search(r"```bash\n(.*?)```", section, re.S).group(1)
+
+
 def _steps() -> list[dict]:
     return _workflow()["jobs"]["proof"]["steps"]
 
@@ -110,9 +116,11 @@ def repo(tmp_path: Path):
     (repo / "tests" / "test_calc.py").write_text(TEST)
     (repo / "pytest.ini").write_text("[pytest]\npythonpath = .\n")
     _ok("git init -q -b main && git add -A && git commit -qm init", repo, env)
-    _ok("cf proof ratchet && cf proof run --full", repo, env)
-    # The doc's own commit command.
-    _ok('git add -f .codeframe/state.db && git commit -qm "proof: commit the ledger"', repo, env)
+    # The doc's setup block, verbatim and fail-fast: a ratchet-only ledger, so
+    # no tests/proof/ — the case a bare `git add tests/proof/` broke on.
+    _ok("set -e\n" + _setup_script(), repo, env)
+    assert not (repo / "tests" / "proof").exists()
+    assert ".codeframe/state.db" in _ok("git ls-files", repo, env)
     base = _ok("git rev-parse HEAD", repo, env).strip()
     return repo, env, base
 
@@ -120,6 +128,7 @@ def repo(tmp_path: Path):
 def _run_doc_steps(repo: Path, env: dict[str, str], base: str) -> list[subprocess.CompletedProcess]:
     results = []
     for step in _cf_steps():
+        # The doc's only step env is BASE_SHA (pinned by the structure test).
         step_env = {**env, **{k: base for k in step.get("env", {})}}
         results.append(_sh(step["run"], repo, step_env))
     return results
