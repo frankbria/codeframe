@@ -23,12 +23,12 @@ from codeframe.core.proof.models import ReqStatus
 from codeframe.core.proof.serialize import evidence_to_dict, requirement_to_dict, run_summary
 from codeframe.core.workspace import Workspace
 
-# The browsers whose --print-to-pdf renders the HTML; no PDF dependency is added.
 #: Version of the ``--format json`` document (#1566); its JSON Schema is
 #: ``docs/schemas/proof-export.v1.schema.json``. Bump on any incompatible
 #: change (a field removed or its type changed); additions keep it.
 EXPORT_SCHEMA_VERSION = 1
 
+# The browsers whose --print-to-pdf renders the HTML; no PDF dependency is added.
 _BROWSERS = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge")
 
 
