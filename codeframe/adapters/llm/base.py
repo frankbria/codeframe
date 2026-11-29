@@ -333,7 +333,9 @@ class LLMProvider(ABC):
             purpose: Purpose of call (for model selection)
             tools: Available tools for the model to use
             max_tokens: Maximum tokens to generate
-            temperature: Sampling temperature
+            temperature: Sampling temperature. Advisory: a provider whose API
+                rejects sampling parameters (Anthropic, since API 2026-10-21)
+                ignores it, so it is not a determinism guarantee.
             system: System prompt
 
         Returns:
@@ -358,7 +360,9 @@ class LLMProvider(ABC):
             messages: Conversation messages
             purpose: Purpose of call (for model selection)
             max_tokens: Maximum tokens to generate
-            temperature: Sampling temperature
+            temperature: Sampling temperature. Advisory: a provider whose API
+                rejects sampling parameters (Anthropic, since API 2026-10-21)
+                ignores it, so it is not a determinism guarantee.
             system: System prompt
 
         Yields:
@@ -394,7 +398,9 @@ class LLMProvider(ABC):
             purpose: Purpose of call (for model selection)
             tools: Available tools for the model to use
             max_tokens: Maximum tokens to generate
-            temperature: Sampling temperature
+            temperature: Sampling temperature. Advisory: a provider whose API
+                rejects sampling parameters (Anthropic, since API 2026-10-21)
+                ignores it, so it is not a determinism guarantee.
             system: System prompt
 
         Returns:

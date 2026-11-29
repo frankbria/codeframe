@@ -80,6 +80,17 @@ _CREDENTIAL_REJECTED_MARKERS = (
 )
 
 
+#: The provider accepted the key but the account behind it has no quota or
+#: credit left (#1554). Like a rejected key, only an operator can fix it (top up
+#: billing), and it proves the adapter delivered the credential: an absent key
+#: is refused before any quota is consulted. Exact provider phrasings only.
+_QUOTA_EXHAUSTED_MARKERS = (
+    "Quota exceeded. Check your plan and billing details",  # codex
+    "You exceeded your current quota",  # OpenAI API (insufficient_quota)
+    "Your credit balance is too low",  # Anthropic
+)
+
+
 def _environmental_reason(error: str | None) -> str | None:
     """Return why this run could not be attempted, or None if it genuinely failed.
 
@@ -99,6 +110,12 @@ def _environmental_reason(error: str | None) -> str | None:
             return (
                 "the provider rejected the CI credential (rotate the repo secret); "
                 f"the adapter did deliver it: {marker}"
+            )
+    for marker in _QUOTA_EXHAUSTED_MARKERS:
+        if marker in error:
+            return (
+                "the provider account behind the CI credential is out of quota "
+                f"(top up its billing); the adapter did deliver it: {marker}"
             )
     return None
 
@@ -386,4 +403,26 @@ def test_a_rejected_ci_credential_is_skipped_with_a_named_reason(error):
     "Process exited 1",
 ])
 def test_an_undelivered_credential_is_still_a_failure(error):
+    assert _environmental_reason(error) is None
+
+
+@pytest.mark.parametrize("error", [
+    # #1554: the scheduled run's exact codex error.
+    "Quota exceeded. Check your plan and billing details.",
+    "Error code: 429 - You exceeded your current quota, please check your plan "
+    "and billing details.",
+    "Your credit balance is too low to access the Anthropic API.",
+])
+def test_an_exhausted_ci_quota_is_skipped_with_a_named_reason(error):
+    reason = _environmental_reason(error)
+    assert reason is not None and "top up its billing" in reason
+
+
+@pytest.mark.parametrize("error", [
+    # Near misses: a bare "quota" or "billing" mention is not evidence the
+    # account is empty, and must stay a failure.
+    "quota",
+    "billing details missing from config",
+])
+def test_a_vague_quota_mention_is_still_a_failure(error):
     assert _environmental_reason(error) is None
