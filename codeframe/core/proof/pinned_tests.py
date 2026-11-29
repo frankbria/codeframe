@@ -325,27 +325,49 @@ def _target_names(target: ast.AST) -> list[str]:
     return []
 
 
-def _assignments(body: Iterable[ast.stmt]) -> dict[str, list[ast.stmt]]:
-    """Assignments directly in ``body`` (and its if/try/with/for blocks), by
-    the names they bind."""
-    found: dict[str, list[ast.stmt]] = {}
+def _assignments(
+    body: Iterable[ast.stmt], guards: tuple = ()
+) -> dict[str, list[ast.AST]]:
+    """Assignments directly in ``body`` (and its if/try/with/for/while
+    blocks), by the names they bind.
+
+    Each assignment inside a block is followed by the block's guards: the
+    ``if``/``while`` test, the ``for`` iterable, the ``with`` context
+    expressions, the ``try`` body. ``if FULL: CASES = [1, 2]`` /
+    ``else: CASES = [1]`` selects the cases through ``FULL``, which neither
+    assignment mentions (#1553).
+    """
+    found: dict[str, list[ast.AST]] = {}
+
+    def add(name: str, nodes: Iterable[ast.AST]) -> None:
+        bucket = found.setdefault(name, [])
+        bucket.extend(n for n in nodes if not any(n is b for b in bucket))
+
+    def nested(block: Iterable[ast.stmt], more: tuple) -> None:
+        for name, nodes in _assignments(block, guards + more).items():
+            add(name, nodes)
+
     for stmt in body:
         if isinstance(stmt, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
             targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
             for target in targets:
                 for name in _target_names(target):
-                    found.setdefault(name, []).append(stmt)
-        else:
-            for block in ("body", "orelse", "finalbody"):
-                if isinstance(stmt, (ast.If, ast.Try, ast.With, ast.AsyncWith,
-                                     ast.For, ast.AsyncFor)) or (
-                    type(stmt).__name__ == "TryStar"
-                ):
-                    for name, stmts in _assignments(getattr(stmt, block, [])).items():
-                        found.setdefault(name, []).extend(stmts)
-            for handler in getattr(stmt, "handlers", []):
-                for name, stmts in _assignments(handler.body).items():
-                    found.setdefault(name, []).extend(stmts)
+                    add(name, (stmt, *guards))
+        elif isinstance(stmt, (ast.If, ast.While)):
+            nested(stmt.body, (stmt.test,))
+            nested(stmt.orelse, (stmt.test,))
+        elif isinstance(stmt, (ast.For, ast.AsyncFor)):
+            nested(stmt.body, (stmt.iter,))
+            nested(stmt.orelse, (stmt.iter,))
+        elif isinstance(stmt, (ast.With, ast.AsyncWith)):
+            nested(stmt.body, tuple(item.context_expr for item in stmt.items))
+        elif isinstance(stmt, ast.Try) or type(stmt).__name__ == "TryStar":
+            # Which branch binds the name depends on whether the body raised.
+            path = tuple(stmt.body)
+            for block in (stmt.body, stmt.orelse, stmt.finalbody):
+                nested(block, path)
+            for handler in stmt.handlers:
+                nested(handler.body, path + ((handler.type,) if handler.type else ()))
     return found
 
 
@@ -368,9 +390,16 @@ def _values(nodes: Iterable[object], scopes: list[dict[str, list[ast.stmt]]]) ->
                 for scope in scopes:
                     if sub.id in scope:
                         for stmt in scope[sub.id]:
-                            if stmt not in out:
+                            if not any(stmt is o for o in out):
                                 out.append(stmt)
-                                queue.append(stmt.value if getattr(stmt, "value", None)
+                                # An assignment is followed through its value;
+                                # a guard (an expression, or a ``try`` body
+                                # statement) through itself.
+                                value = getattr(stmt, "value", None)
+                                is_assign = isinstance(
+                                    stmt, (ast.Assign, ast.AnnAssign, ast.AugAssign)
+                                )
+                                queue.append(value if is_assign and value is not None
                                              else stmt)
                         break
     return ("values", out) if out else ()
@@ -610,17 +639,37 @@ def _basedir(directory: str, sources: Optional["_Sources"]) -> str:
     return directory
 
 
+def _search_roots(collector: str, sources: Optional["_Sources"]) -> list[str]:
+    """``sys.path`` as pytest's ``prepend`` mode leaves it for the test module
+    ``collector``: its basedir, the basedir of each ``conftest.py`` above it,
+    then the configured ``pythonpath`` entries (inserted at startup, so later
+    prepends land ahead of them), then the repo root and ``src/`` (rootdir
+    insertion and an installed package)."""
+    roots = [_basedir(posixpath.dirname(collector), sources)]
+    directory = posixpath.dirname(collector)
+    while directory:
+        if sources is not None and sources.exists(posixpath.join(directory, "conftest.py")):
+            roots.append(_basedir(directory, sources))
+        directory = posixpath.dirname(directory)
+    if sources is not None:
+        roots += list(sources.pythonpath)
+    return roots + ["", "src"]
+
+
 def _module_paths(
-    importer: str, module: Optional[str], level: int, sources: Optional["_Sources"] = None
+    importer: str, module: Optional[str], level: int, sources: Optional["_Sources"] = None,
+    collector: Optional[str] = None, wide: bool = False,
 ) -> list[str]:
     """Repo-relative files an import could name; the caller checks existence.
 
-    Absolute imports are tried where pytest's ``prepend`` mode makes them
-    importable: the importing test module's basedir, the basedir of each
-    ``conftest.py`` above it, then the configured ``pythonpath`` entries
-    (inserted at startup, so later prepends land ahead of them), then the
-    repo root and ``src/`` (rootdir insertion and an installed package). So a non-package ``tests/`` that
-    does ``from test_original import …`` resolves to ``tests/test_original.py``.
+    Absolute imports are tried on :func:`_search_roots` of ``collector``, the
+    test module pytest collected (``importer`` itself when omitted). So a
+    non-package ``tests/`` that does ``from test_original import …`` resolves
+    to ``tests/test_original.py``. ``sys.path`` is the same for every module,
+    so an import a helper makes a hop later resolves against the *collecting*
+    module's roots, not the helper's own directory (#1553). ``wide`` adds the
+    importer's own roots after them, for a scope check, where naming one file
+    too many only costs a re-run.
     """
     parts = module.split(".") if module else []
     if level:
@@ -629,15 +678,9 @@ def _module_paths(
             base = posixpath.dirname(base)
         roots = [base]
     else:
-        roots = [_basedir(posixpath.dirname(importer), sources)]
-        directory = posixpath.dirname(importer)
-        while directory:
-            if sources is not None and sources.exists(posixpath.join(directory, "conftest.py")):
-                roots.append(_basedir(directory, sources))
-            directory = posixpath.dirname(directory)
-        if sources is not None:
-            roots += list(sources.pythonpath)
-        roots += ["", "src"]
+        roots = _search_roots(collector or importer, sources)
+        if wide and collector and collector != importer:
+            roots += _search_roots(importer, sources)
         roots = list(dict.fromkeys(roots))
     out = []
     for root in roots:
@@ -772,13 +815,21 @@ class TestIndex:
             self._by_name = by_name
         return self._by_name.get(name, [])
 
-    def locate(self, name: str) -> Located:
+    def locate(self, name: str, versions: tuple[str, ...] = ("worktree",)) -> Located:
+        """Where ``name`` is bound in the working tree's test files, following
+        imports into ``versions``.
+
+        The default reads only the working tree: a fingerprint is of what
+        pytest runs now. A scope check passes ``("worktree", "HEAD")`` so a
+        module the test imports still counts after it is deleted (#1553); the
+        fingerprint is then not meaningful, only ``files``.
+        """
         located = Located()
         digests: list[str] = []
         resolvable = True
         for rel in self.files_naming(name):
             for binding in (self.sources.bindings(rel, "worktree") or {}).get(name, []):
-                ok = _follow(self.sources, rel, binding, ("worktree",), located.files, digests, 0)
+                ok = _follow(self.sources, rel, binding, versions, located.files, digests, 0)
                 resolvable = resolvable and ok
         if digests and resolvable:
             joined = "\n".join(sorted(digests))
@@ -797,6 +848,7 @@ def _follow(
     digests: Optional[list[str]],
     hops: int,
     outer: tuple = (),
+    collector: Optional[str] = None,
 ) -> bool:
     """Record ``rel`` and everything ``binding`` leads to; False if it dead-ends.
 
@@ -808,6 +860,9 @@ def _follow(
     ``outer`` holds the marks of the module that collects the test, carried
     through its imports: pytest applies them to whatever function the import
     hands over.
+
+    ``collector`` is that module's path, carried across hops so an absolute
+    import resolves on its ``sys.path`` (see ``_module_paths``).
     """
     files.add(rel)
     if binding.opaque:
@@ -821,15 +876,18 @@ def _follow(
         return False
     if hops == 0:
         outer = binding.context
+        collector = rel
     if digests is not None and sources.import_mode != "prepend":
         # The candidates below are prepend mode's search order. Under
         # ``importlib`` or ``append`` another module can win, so name every
         # candidate as evidence and leave the test unfingerprinted.
-        _follow(sources, rel, binding, versions, files, None, hops, outer)
+        _follow(sources, rel, binding, versions, files, None, hops, outer, collector)
         return False
     reached = False
     dead_end = False
-    for target in _module_paths(rel, binding.module, binding.level, sources):
+    for target in _module_paths(
+        rel, binding.module, binding.level, sources, collector, wide=digests is None
+    ):
         found = False
         for version in versions:
             target_bindings = sources.bindings(target, version)
@@ -841,7 +899,8 @@ def _follow(
                 # Every binding must resolve: one def beside a rebinding of the
                 # same name is not the function the import hands over.
                 if _follow(
-                    sources, target, nxt, versions, files, digests, hops + 1, outer
+                    sources, target, nxt, versions, files, digests, hops + 1, outer,
+                    collector,
                 ):
                     reached = True
                 else:
@@ -950,8 +1009,16 @@ class EvidenceScope:
             if self._index is None:
                 self._index = TestIndex(self.root, self.sources)
             for name in names:
-                files |= self._index.locate(name).files
+                # HEAD too: deleting the module a pin imports is a change to
+                # the test, even though the pin itself is untouched (#1553).
+                files |= self._index.locate(name, versions=("worktree", "HEAD")).files
         candidates = list(self.changed_py)
+        # The recorded files are re-read, not just matched: a pin whose import
+        # now points somewhere new (a helper moved and committed with no run
+        # in between to refresh the record) still leads to the new module.
+        for rel in sorted(files):
+            if rel.endswith(".py") and rel not in candidates:
+                candidates.append(rel)
         pdir = proof_dir(req.id)
         pdir_path = self.root / pdir
         if pdir_path.is_dir():
