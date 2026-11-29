@@ -9,7 +9,7 @@ import json
 import logging
 import uuid
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
@@ -476,14 +476,26 @@ def _record_test_bodies(
 ) -> list[str]:
     """Record the body of each named test not yet recorded, once ``req`` passes.
 
-    Never replaces an existing record: a run that re-baselined on its own
-    would accept the very weakening it exists to catch. ``cf proof rebaseline``
-    is the one path that replaces one. Returns the names it could not locate.
+    Never replaces an existing record's fingerprint: a run that re-baselined
+    on its own would accept the very weakening it exists to catch.
+    ``cf proof rebaseline`` is the one path that replaces one. Where an
+    existing record still matches but its test now lives in other files (a
+    helper moved into a new module), the files are refreshed and everything
+    else kept, so the next scoped run checks the files the test is in now
+    rather than the ones it left (#1553). Returns the names it could not
+    locate.
     """
     new = []
     missing: list[str] = []
     for name in _obligation_test_ids(req):
         if name in recorded:
+            record = recorded[name]
+            located = index.locate(name)
+            if (
+                located.fingerprint == record.fingerprint
+                and set(located.files) != set(record.files)
+            ):
+                new.append(replace(record, files=sorted(located.files)))
             continue
         located = index.locate(name)
         if located.fingerprint is None:
