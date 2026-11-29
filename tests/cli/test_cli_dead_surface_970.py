@@ -181,8 +181,15 @@ class TestBatchHelpDoesNotAdvertiseWorktree:
 
         Not scraped from the rendered help: Rich wraps that to the terminal
         width and paints it with ANSI, so the same command reads differently
-        on a CI runner than it does locally.
+        on a CI runner than it does locally. The option's own help record is
+        the plain, unwrapped text `--help` renders from.
+
+        Not read off `param.type.choices` either: typer 0.29 removed `.type`
+        from its parameter objects (Pydantic validation, #1562), and the help
+        record is the advertised surface this test is about anyway.
         """
+        import re
+
         import typer
 
         from codeframe.cli.app import app
@@ -191,7 +198,12 @@ class TestBatchHelpDoesNotAdvertiseWorktree:
         for name in path:
             command = command.commands[name]
         param = next(p for p in command.params if "--isolation" in p.opts)
-        return list(param.type.choices)
+        ctx = command.make_context(command.name, [], resilient_parsing=True)
+        opts, _help = param.get_help_record(ctx)
+        # typer 0.29 renders `<a|b>`; click's Choice renders `[a|b]` / `{a|b}`.
+        match = re.search(r"[<\[{]([^>\]}]+)[>\]}]", opts)
+        assert match, f"no choices in help record: {opts!r}"
+        return match.group(1).split("|")
 
     def test_help_no_longer_offers_worktree(self):
         """The advertised choices must be the accepted ones."""
