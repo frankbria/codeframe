@@ -349,6 +349,24 @@ class TestWaivers:
         assert waiver["changed_fields"] == ["expires", "approved_by"]
         assert diff.failures({"waived"}) == {"waived": ["REQ-0001"]}
 
+    def test_waiver_record_deleted_while_still_waived_fails_waived(self, repo, ws):
+        """#1574 review: a raw edit that clears the waiver but leaves the
+        status waived must trip --fail-on waived."""
+        ledger.save_requirement(ws, _req("REQ-0001"))
+        ledger.waive_requirement(ws, "REQ-0001", Waiver(
+            reason="r1", expires=date.today() + timedelta(days=5), approved_by="bob",
+        ))
+        _commit(repo, "waived")
+        conn = sqlite3.connect(repo / DB)
+        conn.execute("UPDATE proof_requirements SET waiver = NULL WHERE id = 'REQ-0001'")
+        conn.commit()
+        conn.close()
+        _commit(repo, "justification quietly dropped")
+
+        diff = diff_ledger(repo)
+        assert "waiver_removed" in _only(diff, "REQ-0001")["kinds"]
+        assert diff.failures({"waived"}) == {"waived": ["REQ-0001"]}
+
     def test_waiver_expired_as_of_head_commit(self, repo, ws):
         ledger.save_requirement(ws, _req("REQ-0001"))
         _commit(repo, "open")

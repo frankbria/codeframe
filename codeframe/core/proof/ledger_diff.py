@@ -462,7 +462,9 @@ def _fail_kinds(entry: dict, b: Optional[dict], h: Optional[dict]) -> list[str]:
         out.append("removed")
     if h is not None and h["status"] == "waived" and (
         b is None or b["status"] != "waived"
-        or kinds & {"waiver_added", "waiver_changed"}
+        # waiver_removed while still waived: waived with no reason, expiry or
+        # approver on record, worse than a changed waiver (#1574 review).
+        or kinds & {"waiver_added", "waiver_changed", "waiver_removed"}
     ):
         out.append("waived")
     dropped_test = bool(entry["tests"] and entry["tests"]["removed"])
