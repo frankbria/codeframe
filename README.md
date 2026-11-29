@@ -206,6 +206,10 @@ a clean machine: [measured, step by step](docs/demos/quickstart-cleanroom.md).
 The [CLI guide](docs/CLI_GUIDE.md#walkthrough) explains each step in depth,
 including batch runs over a whole backlog.
 
+To run the same check on every pull request, see
+[Run the proof check in your own CI](docs/CI.md): a GitHub Actions workflow for
+`cf proof run --full` and `cf proof diff`, and what it does not cover.
+
 <details>
 <summary>Install from source (contributors)</summary>
 
