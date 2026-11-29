@@ -55,6 +55,11 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ### Added
 
+- `docs/CI.md`: run the free proof check in your own CI (#1567). A GitHub
+  Actions workflow running `cf proof run --full` and `cf proof diff <base> HEAD
+  --fail-on removed,waived,weakened`, how to make it a required check, and what
+  it does not give you. `tests/core/test_ci_doc_1567.py` runs the doc's steps
+  verbatim against a fixture repository, so it cannot drift from the CLI.
 - **`cf proof diff [<base>] [<head>]` (#1565)**: a readable diff of the
   requirement ledger between two git revisions (default `HEAD~1 HEAD`; `WORKTREE`
   as `<head>` means the ledger on disk). Reports requirements added and removed
