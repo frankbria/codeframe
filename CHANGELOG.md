@@ -9,6 +9,14 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ### Fixed
 
+- **`cf proof ratchet` dropped shared helpers from a test's scope on Python
+  3.14 (#1494).** Coverage 7.x defaults to the sys.monitoring core on 3.14,
+  which reports a line only the first time it runs, so with per-test contexts
+  every test after the first one to call a helper lost that helper from its
+  scope, and an edit to it skipped the locked requirement. The ratchet now runs
+  coverage with the C tracer. Python 3.14 is a supported version (classifier),
+  and CI runs the full gate on it as well as on 3.11.
+
 - **A test-only edit could quietly drop a requirement's test (#1551).** The
   scoped `cf proof run` behind the pre-commit hook only looked at the code a
   requirement protects, so deleting, skipping or weakening the test it names, or
