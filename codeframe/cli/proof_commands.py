@@ -398,10 +398,16 @@ def run(
     Exit codes:
         0  checks ran and none failed — or nothing applied because the
            caller narrowed the run (out of scope, --gate, waived)
-        1  a check failed
+        1  a check failed — or the run could not start (no workspace, an
+           unknown --gate). With --json the two are told apart: a failed run
+           writes a document with "failed": true, a run that could not start
+           writes nothing to stdout
         2  nothing was verified and verification was impossible: an empty
            ledger, every gate disabled in proof_config.json, or requirements
            with no checks (see --allow-empty)
+
+    --json output is versioned (schema_version) and described by
+    docs/schemas/proof-run.v1.schema.json.
 
     Example:
         codeframe proof run
@@ -460,6 +466,8 @@ def run(
             vacuous=bool(saved and saved.vacuous_pass),
             empty_reason=None if results else diagnostics.reason.value,
             description=None if results else diagnostics.describe(),
+            changed_tests=diagnostics.changed_tests,
+            unfingerprinted=diagnostics.unfingerprinted,
         ))
 
     def _stop_nothing_verified() -> None:

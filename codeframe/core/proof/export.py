@@ -24,6 +24,11 @@ from codeframe.core.proof.serialize import evidence_to_dict, requirement_to_dict
 from codeframe.core.workspace import Workspace
 
 # The browsers whose --print-to-pdf renders the HTML; no PDF dependency is added.
+#: Version of the ``--format json`` document (#1566); its JSON Schema is
+#: ``docs/schemas/proof-export.v1.schema.json``. Bump on any incompatible
+#: change (a field removed or its type changed); additions keep it.
+EXPORT_SCHEMA_VERSION = 1
+
 _BROWSERS = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge")
 
 
@@ -99,6 +104,7 @@ def export_document(workspace: Workspace) -> dict:
         ]
         requirements.append(row)
     return {
+        "schema_version": EXPORT_SCHEMA_VERSION,
         "provenance": {
             "repository": _repository(Path(workspace.repo_path)),
             "commit": _commit(Path(workspace.repo_path)),
