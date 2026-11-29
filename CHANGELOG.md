@@ -22,6 +22,17 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
   "..."`. Helpers and fixtures the test calls are not fingerprinted, and the
   README claim now says exactly what is caught.
 
+### Changed
+
+- **The Anthropic adapter runs on `anthropic` 2.x (#1559, #1560).** Two
+  user-visible effects. `temperature` is no longer sent to Anthropic models:
+  API version 2026-10-21, which 2.x pins, rejects sampling parameters on every
+  model, so a request for `temperature=0.0` is ignored rather than honoured
+  (the OpenAI-compatible provider still honours it). And the API key now
+  travels as `Authorization: Bearer <key>` instead of `X-Api-Key`: a
+  `base_url` gateway or proxy (#780) that forwards only `X-Api-Key` will
+  reject every request until it forwards `Authorization` too.
+
 ### Added
 
 - **`cf proof diff [<base>] [<head>]` (#1565)**: a readable diff of the

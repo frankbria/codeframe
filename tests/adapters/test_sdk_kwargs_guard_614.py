@@ -24,16 +24,20 @@ Deliberately NOT asserted: `betas` and `thinking`, which `async_stream` sends on
 for interleaved extended thinking and already guards with a `TypeError` fallback
 (#766). Those are allowed to be absent; the kwargs below are not.
 
-The signature check alone is weak: `extra_body` is generic SDK plumbing that
-will never vanish. The wire-level tests at the bottom carry the other half, and
-since the 2.x migration they assert two things over the real installed client:
+The signature check alone is weak: the kwargs above are the SDK's core
+parameters and will hardly vanish. The wire-level tests at the bottom carry the
+other half, and since the 2.x migration they assert three things over the real
+installed client:
 
 - no sampling parameter (`temperature`, `top_p`, `top_k`) reaches the request
   body on any entry point, for any model — the Claude 3 / 4.x models that used
   to take them included, because API 2026-10-21 rejects them on all of them;
 - the SDK still sends an `anthropic-version` the request shape has been
   checked against. A new SDK minor that moves the API version is exactly the
-  silent change that broke 0.9.2, so this trips first and names what to check.
+  silent change that broke 0.9.2, so this trips first and names what to check;
+- which header carries the API key. 2.x sends `Authorization: Bearer` where 1.x
+  sent `X-Api-Key`, and a `base_url` gateway (#780) that forwards only one of
+  them fails auth, so a change here is user-visible (#1560).
 
 Both live here because this file (with test_model_defaults_guard_1112.py) is
 what the Unlocked Resolution workflow runs against a no-lockfile resolution of
@@ -65,7 +69,7 @@ pytestmark = pytest.mark.v2
 # Every key AnthropicProvider puts into `kwargs` unconditionally, across
 # complete / async_complete (-> messages.create) and stream / async_stream
 # (-> messages.stream). The union is the same set for both.
-ADAPTER_KWARGS = {"model", "max_tokens", "messages", "extra_body", "system", "tools"}
+ADAPTER_KWARGS = {"model", "max_tokens", "messages", "system", "tools"}
 
 
 def _missing(method) -> set[str]:
@@ -181,8 +185,32 @@ def test_the_sdk_sends_an_api_version_we_have_checked():
 
     assert captured["version"] in CHECKED_API_VERSIONS, (
         f"installed anthropic SDK sends anthropic-version {captured['version']!r}; "
-        f"the adapter's request shape was checked against {sorted(CHECKED_API_VERSIONS)}."
+        f"the adapter's request shape was checked against {sorted(CHECKED_API_VERSIONS)}. "
+        "Read that version's changelog for request-shape changes and fix the "
+        "adapter, then add it here — and keep the anthropic ceiling in "
+        "pyproject.toml below the next major until a release has been checked."
     )
+
+
+def test_the_api_key_travels_in_the_authorization_header():
+    """Pin which header carries the key, because gateways care (#780, #1560).
+
+    anthropic 2.x authenticates with ``Authorization: Bearer <key>``; 1.x sent
+    ``X-Api-Key``. A ``base_url`` gateway that forwards only one of them
+    rejects every request, so when an SDK release moves this again, it needs
+    a CHANGELOG note like the one #1560 added.
+    """
+    captured = {}
+
+    def handler(request):
+        captured["authorization"] = request.headers.get("authorization")
+        captured["x-api-key"] = request.headers.get("x-api-key")
+        return _message_reply(request)
+
+    _provider_over(handler).complete(messages=[{"role": "user", "content": "hi"}])
+
+    assert captured["authorization"] == "Bearer test-key", captured
+    assert captured["x-api-key"] is None, captured
 
 
 #: A minimal well-formed SSE stream, enough for ``messages.stream()`` to build a
