@@ -14,6 +14,10 @@ is neither a pass nor a failure (#1118):
 
 ``vacuous`` marks a run that passed without verifying anything (#1247).
 
+``cf proof run --json`` carries ``schema_version`` (:data:`RUN_SCHEMA_VERSION`,
+#1566); its JSON Schema is ``docs/schemas/proof-run.v1.schema.json``. Additive
+changes keep the version; removing a field or changing its type bumps it.
+
 A command that fails before it has a result (no workspace, an unknown
 requirement, a suite that cannot run) writes nothing to stdout.
 """
@@ -34,6 +38,10 @@ from codeframe.core.proof.models import (
 
 if TYPE_CHECKING:
     from codeframe.core.proof.ratchet import RatchetResult, SuiteResult
+
+#: Version of the ``cf proof run --json`` document (#1566). Bump on any
+#: incompatible change (a field removed or its type changed).
+RUN_SCHEMA_VERSION = 1
 
 
 def _iso(value: Optional[date]) -> Optional[str]:
@@ -185,7 +193,16 @@ def run_document(
     vacuous: bool,
     empty_reason: Optional[str],
     description: Optional[str],
+    changed_tests: Optional[dict[str, list[str]]] = None,
+    unfingerprinted: Optional[dict[str, list[str]]] = None,
 ) -> dict:
+    """``changed_tests``: named tests whose body no longer matches the one
+    recorded when the requirement was accepted (#1551) — they failed although
+    pytest passed them. ``unfingerprinted``: named tests of a requirement the run
+    satisfied that could not be located statically, so a later weakening
+    will not be caught. Both are ``req_id -> [test names]`` as the runner
+    reports them, emitted as ``[{"req_id", "tests"}]`` sorted by ``req_id``.
+    """
     requirements = []
     for req_id, gate_results in results.items():
         req = after.get(req_id) or before.get(req_id)
@@ -208,6 +225,7 @@ def run_document(
         })
     failed = any(o == GateOutcome.FAILED for gr in results.values() for _, o in gr)
     return {
+        "schema_version": RUN_SCHEMA_VERSION,
         "run_id": run_id,
         "mode": "full" if full else "scope",
         "gate": gate_filter.value if gate_filter else None,
@@ -217,4 +235,14 @@ def run_document(
         "empty_reason": empty_reason,
         "description": description,
         "requirements": requirements,
+        "changed_tests": _per_requirement(changed_tests),
+        "unfingerprinted": _per_requirement(unfingerprinted),
     }
+
+
+def _per_requirement(by_req: Optional[dict[str, list[str]]]) -> list[dict]:
+    return [
+        {"req_id": req_id, "tests": list(names)}
+        for req_id, names in sorted((by_req or {}).items())
+        if names
+    ]

@@ -1,0 +1,265 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/frankbria/codeframe/blob/main/docs/schemas/proof-diff.v1.schema.json",
+  "title": "cf proof diff --json (schema_version 1)",
+  "description": "The document `cf proof diff <base> <head> --json` writes to stdout: how the requirement ledger changed between two git revisions (or a revision and WORKTREE). Exit codes: 0 diff shown; 1 a --fail-on kind was found (`failed_on` is non-empty); 2 could not run (bad revision, not a git repository, unreadable ledger), in which case nothing is written to stdout. Compatibility: additive changes keep schema_version; removing a field or changing its type bumps it.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "ledger_path",
+    "base",
+    "head",
+    "ledger_created",
+    "ledger_deleted",
+    "summary",
+    "requirements",
+    "fail_on",
+    "failed_on"
+  ],
+  "properties": {
+    "schema_version": {
+      "description": "Version of this document's shape.",
+      "type": "integer",
+      "const": 1
+    },
+    "ledger_path": {
+      "description": "The ledger's path relative to the git top level.",
+      "type": "string"
+    },
+    "base": {"$ref": "#/$defs/side"},
+    "head": {"$ref": "#/$defs/side"},
+    "ledger_created": {
+      "description": "No ledger at base, one at head.",
+      "type": "boolean"
+    },
+    "ledger_deleted": {
+      "description": "A ledger at base, none at head.",
+      "type": "boolean"
+    },
+    "summary": {
+      "type": "object",
+      "required": ["added", "removed", "changed"],
+      "properties": {
+        "added": {"type": "integer"},
+        "removed": {"type": "integer"},
+        "changed": {"type": "integer"}
+      }
+    },
+    "requirements": {
+      "description": "One entry per requirement that changed, sorted by id.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/entry"}
+    },
+    "fail_on": {
+      "description": "The --fail-on kinds requested, sorted.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/failKind"}
+    },
+    "failed_on": {
+      "description": "Requirement ids per requested --fail-on kind that matched. Empty when nothing matched.",
+      "type": "object",
+      "properties": {
+        "removed": {"$ref": "#/$defs/stringList"},
+        "waived": {"$ref": "#/$defs/stringList"},
+        "weakened": {"$ref": "#/$defs/stringList"}
+      }
+    }
+  },
+  "$defs": {
+    "stringList": {
+      "type": "array",
+      "items": {"type": "string"}
+    },
+    "nullableString": {
+      "type": ["string", "null"]
+    },
+    "failKind": {
+      "type": "string",
+      "enum": ["removed", "waived", "weakened"]
+    },
+    "side": {
+      "type": "object",
+      "required": ["rev", "commit", "as_of", "ledger_present", "requirements"],
+      "properties": {
+        "rev": {
+          "description": "The revision as given, or WORKTREE.",
+          "type": "string"
+        },
+        "commit": {
+          "description": "The resolved commit, or null for WORKTREE.",
+          "type": ["string", "null"]
+        },
+        "as_of": {
+          "description": "ISO date used to judge waiver expiry (the commit date, or today for WORKTREE).",
+          "type": "string"
+        },
+        "ledger_present": {"type": "boolean"},
+        "requirements": {
+          "description": "How many requirements that side's ledger holds.",
+          "type": "integer"
+        }
+      }
+    },
+    "scopeDims": {
+      "description": "Scope entries per dimension; a dimension is present only when non-empty.",
+      "type": "object",
+      "properties": {
+        "files": {"$ref": "#/$defs/stringList"},
+        "routes": {"$ref": "#/$defs/stringList"},
+        "apis": {"$ref": "#/$defs/stringList"},
+        "components": {"$ref": "#/$defs/stringList"},
+        "tags": {"$ref": "#/$defs/stringList"}
+      }
+    },
+    "waiver": {
+      "type": "object",
+      "required": ["reason", "expires", "approved_by", "manual_checklist", "waived_at"],
+      "properties": {
+        "reason": {"type": "string"},
+        "expires": {"$ref": "#/$defs/nullableString"},
+        "approved_by": {"type": "string"},
+        "manual_checklist": {"$ref": "#/$defs/stringList"},
+        "waived_at": {"$ref": "#/$defs/nullableString"}
+      }
+    },
+    "entry": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "change",
+        "kinds",
+        "status",
+        "scope",
+        "tests",
+        "fingerprints",
+        "rebaselines",
+        "waiver",
+        "fail_kinds"
+      ],
+      "properties": {
+        "id": {"type": "string"},
+        "title": {"type": "string"},
+        "change": {
+          "type": "string",
+          "enum": ["added", "removed", "changed"]
+        },
+        "kinds": {
+          "description": "What changed, in reporting order.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "added",
+              "removed",
+              "status_changed",
+              "status_regressed",
+              "scope_narrowed",
+              "scope_widened",
+              "test_changed",
+              "fingerprint_moved",
+              "fingerprint_dropped",
+              "rebaseline",
+              "waiver_added",
+              "waiver_changed",
+              "waiver_removed",
+              "waiver_expired"
+            ]
+          }
+        },
+        "status": {
+          "description": "The status change, or null when the status did not change.",
+          "type": ["object", "null"],
+          "required": ["from", "to"],
+          "properties": {
+            "from": {"$ref": "#/$defs/nullableString"},
+            "to": {"$ref": "#/$defs/nullableString"}
+          }
+        },
+        "scope": {
+          "description": "The scope change, or null when the scope did not change.",
+          "type": ["object", "null"],
+          "required": ["added", "dropped", "narrowed", "widened"],
+          "properties": {
+            "added": {"$ref": "#/$defs/scopeDims"},
+            "dropped": {"$ref": "#/$defs/scopeDims"},
+            "narrowed": {"type": "boolean"},
+            "widened": {"type": "boolean"}
+          }
+        },
+        "tests": {
+          "description": "Named tests (must_pass evidence rules) added and removed, or null when unchanged.",
+          "type": ["object", "null"],
+          "required": ["added", "removed"],
+          "properties": {
+            "added": {"$ref": "#/$defs/stringList"},
+            "removed": {"$ref": "#/$defs/stringList"}
+          }
+        },
+        "fingerprints": {
+          "description": "Recorded test-body fingerprints that appeared, moved or were dropped.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["test_id", "change", "from", "to"],
+            "properties": {
+              "test_id": {"type": "string"},
+              "change": {
+                "type": "string",
+                "enum": ["recorded", "moved", "dropped"]
+              },
+              "from": {"$ref": "#/$defs/nullableString"},
+              "to": {"$ref": "#/$defs/nullableString"}
+            }
+          }
+        },
+        "rebaselines": {
+          "description": "Fingerprints re-recorded with a reason (`cf proof rebaseline`).",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["test_id", "reason", "recorded_by", "recorded_at"],
+            "properties": {
+              "test_id": {"type": "string"},
+              "reason": {"type": "string"},
+              "recorded_by": {"type": "string"},
+              "recorded_at": {"$ref": "#/$defs/nullableString"}
+            }
+          }
+        },
+        "waiver": {
+          "description": "The waiver change, or null when nothing about the waiver changed or lapsed.",
+          "type": ["object", "null"],
+          "required": ["change", "changed_fields", "from", "to", "in_force", "expired"],
+          "properties": {
+            "change": {
+              "description": "null when the waiver is unchanged but has expired.",
+              "type": ["string", "null"],
+              "enum": ["added", "removed", "changed", null]
+            },
+            "changed_fields": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["reason", "expires", "approved_by", "manual_checklist"]
+              }
+            },
+            "from": {
+              "anyOf": [{"$ref": "#/$defs/waiver"}, {"type": "null"}]
+            },
+            "to": {
+              "anyOf": [{"$ref": "#/$defs/waiver"}, {"type": "null"}]
+            },
+            "in_force": {"type": "boolean"},
+            "expired": {"type": "boolean"}
+          }
+        },
+        "fail_kinds": {
+          "description": "The --fail-on kinds this entry would trigger.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/failKind"}
+        }
+      }
+    }
+  }
+}

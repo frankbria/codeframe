@@ -69,6 +69,18 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
   ledger at either side is reported, not a crash. `--json` emits a
   `schema_version: 1` document; `--fail-on removed,waived,weakened` exits 1 when
   one is found, and 2 means the diff could not run.
+- **Versioned, documented JSON for `cf proof run`, `diff` and `export` (#1566).**
+  `cf proof run --json` and `cf proof export --format json` now carry a
+  top-level `schema_version: 1`, as `cf proof diff --json` already did, and
+  each document has a JSON Schema under `docs/schemas/`
+  (`proof-run.v1.schema.json`, `proof-diff.v1.schema.json`,
+  `proof-export.v1.schema.json`). Additive changes keep the version; removing a
+  field or changing its type bumps it. CI validates real output against the
+  schemas and fails on an unversioned break. `cf proof run --json` also reports
+  `changed_tests` (named tests whose body changed since they were recorded) and
+  `unfingerprinted` (named tests that could not be fingerprinted), each as
+  `[{"req_id", "tests"}]`. `docs/CLI_GUIDE.md` documents the exit codes of
+  `cf proof run`, keeping a failed check apart from a run that could not start.
 - The refused-commit demo GIF in the README, with the scripts that record it
   under `scripts/demo/refused-commit/`.
 

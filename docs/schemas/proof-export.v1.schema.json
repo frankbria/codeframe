@@ -1,0 +1,240 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/frankbria/codeframe/blob/main/docs/schemas/proof-export.v1.schema.json",
+  "title": "cf proof export --format json (schema_version 1)",
+  "description": "The evidence report `cf proof export --format json` writes to --output (default proof-report.json): every requirement with its re-verified evidence, the whole run history and every merge-gate override. The HTML and PDF formats render this same document. Exit codes: 0 written; 1 could not export (unknown format, no workspace, unreadable ledger, write failed). Compatibility: additive changes keep schema_version; removing a field or changing its type bumps it.",
+  "type": "object",
+  "required": ["schema_version", "provenance", "requirements", "runs", "merge_overrides"],
+  "properties": {
+    "schema_version": {
+      "description": "Version of this document's shape.",
+      "type": "integer",
+      "const": 1
+    },
+    "provenance": {
+      "type": "object",
+      "required": ["repository", "commit", "tool_version", "generated_at"],
+      "properties": {
+        "repository": {
+          "description": "The origin URL with any credentials removed, else the repository folder's name.",
+          "type": "string"
+        },
+        "commit": {
+          "description": "HEAD's commit, or null outside a git repository or before the first commit.",
+          "type": ["string", "null"]
+        },
+        "tool_version": {"type": "string"},
+        "generated_at": {
+          "description": "UTC ISO 8601 timestamp.",
+          "type": "string"
+        }
+      }
+    },
+    "requirements": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/requirement"}
+    },
+    "runs": {
+      "description": "Every recorded run, newest first.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["run_id", "started_at", "passed", "vacuous", "duration_ms"],
+        "properties": {
+          "run_id": {"type": "string"},
+          "started_at": {"$ref": "#/$defs/nullableString"},
+          "passed": {"type": "boolean"},
+          "vacuous": {
+            "description": "Passed having verified nothing (#1247).",
+            "type": "boolean"
+          },
+          "duration_ms": {"type": ["integer", "null"]}
+        }
+      }
+    },
+    "merge_overrides": {
+      "description": "Every `cf pr merge --override`, oldest first: the audit trail.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["pr_number", "actor", "reason", "bypassed", "overridden_at"],
+        "properties": {
+          "pr_number": {"type": "integer"},
+          "actor": {"type": "string"},
+          "reason": {"type": "string"},
+          "bypassed": {
+            "description": "The requirements the merge proceeded past.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "title"],
+              "properties": {
+                "id": {"type": "string"},
+                "title": {"type": "string"}
+              }
+            }
+          },
+          "overridden_at": {"type": "string"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "nullableString": {
+      "type": ["string", "null"]
+    },
+    "stringList": {
+      "type": "array",
+      "items": {"type": "string"}
+    },
+    "gate": {
+      "type": "string",
+      "enum": ["unit", "contract", "e2e", "visual", "a11y", "perf", "sec", "demo", "manual"]
+    },
+    "requirement": {
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "description",
+        "severity",
+        "source",
+        "status",
+        "glitch_type",
+        "source_issue",
+        "created_at",
+        "satisfied_at",
+        "scope",
+        "obligations",
+        "evidence_rules",
+        "waiver",
+        "state",
+        "evidence"
+      ],
+      "properties": {
+        "id": {"type": "string"},
+        "title": {"type": "string"},
+        "description": {"type": "string"},
+        "severity": {
+          "type": "string",
+          "enum": ["critical", "high", "medium", "low"]
+        },
+        "source": {
+          "type": "string",
+          "enum": ["production", "qa", "dogfooding", "monitoring", "user_report", "ratchet"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "satisfied", "waived"]
+        },
+        "glitch_type": {
+          "type": ["string", "null"],
+          "enum": [
+            "logic_bug",
+            "integration_bug",
+            "ui_wiring_bug",
+            "ui_layout_bug",
+            "a11y_bug",
+            "perf_regression",
+            "security_issue",
+            null
+          ]
+        },
+        "source_issue": {"$ref": "#/$defs/nullableString"},
+        "created_at": {"$ref": "#/$defs/nullableString"},
+        "satisfied_at": {"$ref": "#/$defs/nullableString"},
+        "scope": {
+          "type": "object",
+          "required": ["files", "routes", "apis", "components", "tags"],
+          "properties": {
+            "files": {"$ref": "#/$defs/stringList"},
+            "routes": {"$ref": "#/$defs/stringList"},
+            "apis": {"$ref": "#/$defs/stringList"},
+            "components": {"$ref": "#/$defs/stringList"},
+            "tags": {"$ref": "#/$defs/stringList"}
+          }
+        },
+        "obligations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["gate", "status"],
+            "properties": {
+              "gate": {"$ref": "#/$defs/gate"},
+              "status": {
+                "description": "The obligation's last recorded outcome.",
+                "type": "string",
+                "enum": ["pending", "satisfied", "failed", "unverifiable"]
+              }
+            }
+          }
+        },
+        "evidence_rules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["test_id", "gate", "must_pass"],
+            "properties": {
+              "test_id": {"type": "string"},
+              "gate": {
+                "description": "The owning gate; null on legacy rows.",
+                "type": ["string", "null"],
+                "enum": ["unit", "contract", "e2e", "visual", "a11y", "perf", "sec", "demo", "manual", null]
+              },
+              "must_pass": {"type": "boolean"}
+            }
+          }
+        },
+        "waiver": {
+          "description": "The waiver on record, or null.",
+          "type": ["object", "null"],
+          "required": ["reason", "expires", "expired", "approved_by", "waived_at", "manual_checklist"],
+          "properties": {
+            "reason": {"type": "string"},
+            "expires": {
+              "description": "ISO date, or null for no expiry.",
+              "type": ["string", "null"]
+            },
+            "expired": {"type": "boolean"},
+            "approved_by": {
+              "description": "The OS user who ran `cf proof waive`: self-asserted, not authenticated.",
+              "type": "string"
+            },
+            "waived_at": {"$ref": "#/$defs/nullableString"},
+            "manual_checklist": {"$ref": "#/$defs/stringList"}
+          }
+        },
+        "state": {
+          "description": "What the report calls the requirement: its status, or `waiver expired`.",
+          "type": "string",
+          "enum": ["open", "satisfied", "waived", "waiver expired"]
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["gate", "status", "artifact_path", "artifact_checksum", "run_id", "timestamp", "verified"],
+            "properties": {
+              "gate": {"$ref": "#/$defs/gate"},
+              "status": {
+                "type": "string",
+                "enum": ["passed", "failed", "unverifiable"]
+              },
+              "artifact_path": {
+                "description": "Repo-relative when inside the repository, otherwise the file name alone.",
+                "type": "string"
+              },
+              "artifact_checksum": {"type": "string"},
+              "run_id": {"type": "string"},
+              "timestamp": {"$ref": "#/$defs/nullableString"},
+              "verified": {
+                "description": "The artifact still matches its checksum, run and gate.",
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

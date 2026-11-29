@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/frankbria/codeframe/blob/main/docs/schemas/proof-run.v1.schema.json",
+  "title": "cf proof run --json (schema_version 1)",
+  "description": "The document `cf proof run --json` writes to stdout. A run's verdict is `passed`, `failed`, or neither (nothing ran: see `empty_reason`). A run that could not start (no workspace, an unknown --gate) writes nothing to stdout and exits 1. Exit codes: 0 checks ran and none failed, or nothing applied because the caller narrowed the run; 1 a check failed (`failed` is true) or the run could not start (no document); 2 nothing was verified and verification was impossible (empty ledger, every gate disabled, requirements with no checks) unless --allow-empty. Compatibility: additive changes keep schema_version; removing a field or changing its type bumps it.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "run_id",
+    "mode",
+    "gate",
+    "passed",
+    "failed",
+    "vacuous",
+    "empty_reason",
+    "description",
+    "requirements",
+    "changed_tests",
+    "unfingerprinted"
+  ],
+  "properties": {
+    "schema_version": {
+      "description": "Version of this document's shape.",
+      "type": "integer",
+      "const": 1
+    },
+    "run_id": {
+      "description": "The run's id, as recorded in the ledger (`cf proof list`).",
+      "type": "string"
+    },
+    "mode": {
+      "description": "`full` (--full: every requirement) or `scope` (requirements whose scope the current changes touch).",
+      "type": "string",
+      "enum": ["full", "scope"]
+    },
+    "gate": {
+      "description": "The --gate filter, or null when every gate ran.",
+      "type": ["string", "null"],
+      "enum": ["unit", "contract", "e2e", "visual", "a11y", "perf", "sec", "demo", "manual", null]
+    },
+    "passed": {
+      "description": "Obligations ran and none failed.",
+      "type": "boolean"
+    },
+    "failed": {
+      "description": "At least one obligation failed (the command exits 1).",
+      "type": "boolean"
+    },
+    "vacuous": {
+      "description": "The run passed without verifying anything (#1247).",
+      "type": "boolean"
+    },
+    "empty_reason": {
+      "description": "Why nothing ran, or null when something did.",
+      "type": ["string", "null"],
+      "enum": [
+        "not_empty",
+        "no_requirements",
+        "excluded_by_status",
+        "excluded_by_scope",
+        "excluded_by_gate_filter",
+        "excluded_by_config",
+        "excluded_by_filter_combination",
+        "no_obligations",
+        "mixed",
+        null
+      ]
+    },
+    "description": {
+      "description": "One human-readable sentence explaining `empty_reason`, or null when something ran.",
+      "type": ["string", "null"]
+    },
+    "requirements": {
+      "description": "Each requirement that was evaluated, in run order.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "status_before", "status_after", "gates"],
+        "properties": {
+          "id": {"type": "string"},
+          "title": {"type": ["string", "null"]},
+          "status_before": {
+            "description": "Ledger status when the run started, or null if the requirement was not in the ledger.",
+            "type": ["string", "null"],
+            "enum": ["open", "satisfied", "waived", null]
+          },
+          "status_after": {
+            "description": "Ledger status after the run, or null if the requirement is no longer in the ledger.",
+            "type": ["string", "null"],
+            "enum": ["open", "satisfied", "waived", null]
+          },
+          "gates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["gate", "outcome", "tests"],
+              "properties": {
+                "gate": {
+                  "type": "string",
+                  "enum": ["unit", "contract", "e2e", "visual", "a11y", "perf", "sec", "demo", "manual"]
+                },
+                "outcome": {
+                  "type": "string",
+                  "enum": ["passed", "failed", "unverifiable"]
+                },
+                "tests": {
+                  "description": "The named tests this requirement's evidence rules enforce for the gate.",
+                  "type": "array",
+                  "items": {"type": "string"}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "changed_tests": {
+      "description": "Named tests whose body no longer matches the one recorded when the requirement was accepted (#1551). They failed although pytest passed them; restore them or run `cf proof rebaseline`. One entry per requirement, sorted by req_id; empty when none.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/testsByRequirement"}
+    },
+    "unfingerprinted": {
+      "description": "Named tests of a requirement this run satisfied that could not be located statically, so no body was recorded and a later weakening will not be caught (pytest still judges them). One entry per requirement, sorted by req_id; empty when none.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/testsByRequirement"}
+    }
+  },
+  "$defs": {
+    "testsByRequirement": {
+      "type": "object",
+      "required": ["req_id", "tests"],
+      "properties": {
+        "req_id": {"type": "string"},
+        "tests": {
+          "type": "array",
+          "items": {"type": "string"}
+        }
+      }
+    }
+  }
+}

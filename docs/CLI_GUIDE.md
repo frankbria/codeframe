@@ -283,6 +283,45 @@ failed) and, when nothing ran, `empty_reason`; `vacuous` marks a pass that
 verified nothing. `status` counts `failing` (not waived, with a failed
 obligation) and `locked` (from the ratchet).
 
+**Versioned JSON (#1566).** Three documents are a stable format for tools built
+on top of CodeFRAME. Each carries a top-level integer `schema_version` and is
+described by a JSON Schema (draft 2020-12):
+
+| Command | Schema |
+|---------|--------|
+| `cf proof run --json` | [`proof-run.v1.schema.json`](schemas/proof-run.v1.schema.json) |
+| `cf proof diff --json` | [`proof-diff.v1.schema.json`](schemas/proof-diff.v1.schema.json) |
+| `cf proof export --format json` | [`proof-export.v1.schema.json`](schemas/proof-export.v1.schema.json) |
+
+Compatibility rule: **Additive changes keep the version** (a new field, a new
+document section); **removing a field, making a required field optional or
+changing a field's type bumps `schema_version`**, and the new version gets its
+own schema file. A consumer should ignore fields it does not know. The published
+schemas leave objects open for exactly that reason. CI validates real output
+against them and fails when a field is removed or retyped without a bump.
+
+`cf proof run --json` also lists `changed_tests`: named tests whose body no
+longer matches the one recorded when the requirement was accepted, which fail
+even though pytest passed them (restore them, or `cf proof rebaseline`). It
+also lists `unfingerprinted`: named tests of a requirement the run satisfied that
+could not be located statically, so a later weakening of them will not be
+caught. Both are lists of `{"req_id": "REQ-0001", "tests": ["test_name", ...]}`,
+one entry per requirement, sorted by `req_id`, and empty when there is nothing
+to report.
+
+`cf proof run` exit codes:
+
+| Code | Meaning | With `--json` |
+|------|---------|---------------|
+| `0` | Checks ran and none failed, or nothing applied because you narrowed the run (out of scope, `--gate`, waived). `--allow-empty` turns a `2` into a `0` | Document, `"failed": false` |
+| `1` | A check **failed** | Document, `"failed": true` |
+| `1` | The run **could not start**: no workspace, an unknown `--gate` | Nothing on stdout |
+| `2` | **Nothing was verified** and verification was impossible: an empty ledger, every gate disabled in `proof_config.json`, or requirements with no checks | Document, `"failed": false`, `empty_reason` set |
+
+A script that needs to tell a failure from a run that could not start reads the
+document: exit `1` with `"failed": true` is a failed check, and exit `1` with
+empty stdout means the run never started.
+
 **How each gate is verified.** `UNIT` and `CONTRACT` run pytest, and `SEC` runs
 bandit. `E2E`, `VISUAL`, `A11Y`, `PERF` and `DEMO` have no dedicated runner and
 are enforced through their evidence rules: `cf proof capture` generates a
