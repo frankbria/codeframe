@@ -245,7 +245,11 @@ only the code it protects, and the run fails if a named test was deleted, skippe
 or had its body rewritten. Docstring and formatting changes do not count. When the
 change is intended, record it with `cf proof rebaseline <id> --reason "..."`; the
 reason and your user name are stored. Helpers and fixtures the test calls are not
-fingerprinted.
+fingerprinted. The run warns when a guard is weaker than that (#1575): when a named
+test cannot be fingerprinted (pytest still judges it, but a weakened body goes
+unseen), and when it records the first fingerprint of a requirement that was already
+satisfied (one satisfied before this check existed). That first record trusts the test
+as it is then, so review it, and restore it if it was weakened in the meantime.
 
 **Diff the ledger between revisions (#1565).** The ledger is a SQLite file, so a
 pull-request diff cannot show that a requirement was removed, narrowed or

@@ -9,6 +9,17 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ### Fixed
 
+- **A weaker test guard was silent, and every `HEAD` read cost a process (#1575).**
+  A requirement satisfied before its tests were fingerprinted gets its first
+  record at its next passing run, and that record trusts the test body as it is
+  then. `cf proof run` now warns when it records such a first fingerprint on an
+  already-satisfied requirement, and warns on every run where a named test could
+  not be fingerprinted (it used to log that at INFO). The fingerprint scan now
+  reads files at `HEAD` through one `git cat-file --batch` process per scan
+  instead of one `git show` per file, with the same answers; whenever the batch
+  cannot answer (it fails, hangs, or replies with something unexpected), the scan
+  falls back to `git show` rather than treating the file as absent.
+
 - **`cf proof ratchet` dropped shared helpers from a test's scope on Python
   3.14 (#1494).** Coverage 7.x defaults to the sys.monitoring core on 3.14,
   which reports a line only the first time it runs, so with per-test contexts
