@@ -120,6 +120,12 @@ def run_suite(
         tmp_path = Path(tmp)
         env = build_agent_env(sandbox_root or tmp_path)
         env["COVERAGE_FILE"] = str(tmp_path / "coverage.db")
+        # The C tracer, not sys.monitoring (#1494). From Python 3.14 coverage
+        # defaults to the sysmon core, which stops reporting a line after its
+        # first hit: with per-test contexts, every later test that ran the same
+        # helper lost it from its scope, so an edit to it skipped the locked
+        # requirement. ctrace records each line once per context, as on <=3.13.
+        env["COVERAGE_CORE"] = "ctrace"
         report = tmp_path / "report.xml"
         # --maxfail=0 overrides a project's -x, which would leave tests unrun.
         # xunit1 records each case's file, which --path filters on. No cache

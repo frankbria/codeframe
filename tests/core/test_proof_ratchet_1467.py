@@ -194,6 +194,29 @@ class TestLockIn:
         assert result.exit_code == 0, result.output
         assert "calc.py" in _ratcheted(repo)["test_add"].scope.files
 
+    def test_a_file_an_earlier_test_already_ran_is_still_in_a_later_tests_scope(
+        self, tmp_path
+    ):
+        """#1494: on Python 3.14 coverage defaults to the sys.monitoring core,
+        which stops reporting a line after its first hit. With per-test
+        contexts, every test after the first one to run a helper lost that
+        helper from its scope, so editing it would skip the requirement. The
+        ratchet pins the C tracer, which records every context."""
+        repo = _project(tmp_path / "repo", {
+            "calc.py": CALC,
+            "tests/test_a.py": "from calc import add\n\n\ndef test_first():\n"
+                               "    assert add(1, 2) == 3\n",
+            "tests/test_b.py": "from calc import add\n\n\ndef test_second():\n"
+                               "    assert add(2, 2) == 4\n",
+        })
+
+        result = _ratchet(repo)
+
+        assert result.exit_code == 0, result.output
+        locked = _ratcheted(repo)
+        assert "calc.py" in locked["test_first"].scope.files
+        assert "calc.py" in locked["test_second"].scope.files
+
     def test_without_per_test_coverage_each_obligation_covers_the_whole_repo(self, tmp_path):
         """No pytest-cov in the project: scope must fail closed, never to a
         guess that lets a change to the code under test go unexamined."""

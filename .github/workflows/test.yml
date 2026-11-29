@@ -15,7 +15,11 @@ on:
     - cron: '0 2 * * *'
 
 env:
+  # The oldest and newest supported Pythons (#1494). pyproject.toml's
+  # requires-python floor and trove classifiers are the source of truth;
+  # tests/ci/test_python_versions_1494.py keeps these two in step with them.
   PYTHON_VERSION: '3.11'
+  NEWEST_PYTHON_VERSION: '3.14'
   # For the proof9-plugin job's Claude Code install (Node 20 is EOL, #1301).
   NODE_VERSION: '24'
 
@@ -169,6 +173,48 @@ jobs:
           files: ./coverage.xml
           flags: backend
           name: backend-coverage
+
+  # The same gate on the newest supported Python (#1494). A fresh `uv sync`
+  # or `uv tool install` picks the newest interpreter on the machine, so this
+  # is what a contributor or user on a current box actually runs. 3.14 changed
+  # coverage's default core and deprecated asyncio.iscoroutinefunction, and
+  # nothing caught either while CI only ran 3.11. No coverage upload: the
+  # floor is enforced once, by the job above.
+  backend-tests-newest-python:
+    name: Backend Unit Tests (newest Python)
+    runs-on: ubuntu-latest
+    needs: code-quality
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.NEWEST_PYTHON_VERSION }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: true
+
+      - name: Create virtual environment
+        run: uv venv --python ${{ env.NEWEST_PYTHON_VERSION }}
+
+      - name: Install dependencies
+        run: uv sync --extra dev --python ${{ env.NEWEST_PYTHON_VERSION }}
+
+      - name: Configure git for tests
+        run: |
+          git config --global user.name "GitHub Actions"
+          git config --global user.email "actions@github.com"
+
+      - name: Run pytest (full non-e2e suite)
+        timeout-minutes: 20
+        run: |
+          uv run python -V
+          uv run pytest tests/ --ignore=tests/e2e -m "not lifecycle" -q --tb=short
 
   # ============================================
   # E2E Backend Tests (Pytest)
