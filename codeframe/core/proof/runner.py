@@ -479,7 +479,7 @@ def _test_drift(
 
 def _record_test_bodies(
     workspace: Workspace, req, recorded: dict[str, TestFingerprint], index: TestIndex
-) -> list[str]:
+) -> tuple[list[str], list[str]]:
     """Record the body of each named test not yet recorded, once ``req`` passes.
 
     Never replaces an existing record's fingerprint: a run that re-baselined

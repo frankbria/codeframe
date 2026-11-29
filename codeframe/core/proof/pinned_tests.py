@@ -610,7 +610,10 @@ class _CatFile:
                 proc.stdin.close()
             proc.wait(timeout=5)
         except (OSError, ValueError, subprocess.SubprocessError):
-            proc.kill()
+            try:
+                proc.kill()
+            except OSError:  # already reaped; runs from a finalizer, never raise
+                pass
         finally:
             if proc.stdout:
                 proc.stdout.close()
@@ -619,7 +622,10 @@ class _CatFile:
         logger.debug("git cat-file --batch failed on HEAD:%s (%s); using git show", rel, why)
         self._broken = True
         if self._proc is not None:
-            self._proc.kill()
+            try:
+                self._proc.kill()
+            except OSError:
+                pass
             _CatFile._stop(self._proc)
         return _CatFile.UNKNOWN
 
