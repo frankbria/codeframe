@@ -35,14 +35,16 @@ def test_notice_file_exists():
 
 def test_pyproject_license_and_classifier():
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
-    assert project["license"] == {"text": SPDX}
-    license_classifiers = [c for c in project["classifiers"] if c.startswith("License ::")]
+    assert project.get("license") == {"text": SPDX}, "pyproject [project].license"
+    license_classifiers = [
+        c for c in project.get("classifiers", []) if c.startswith("License ::")
+    ]
     assert license_classifiers == ["License :: OSI Approved :: Apache Software License"]
 
 
 def test_proof9_plugin_manifest_license():
     manifest = json.loads((ROOT / "proof9" / ".claude-plugin" / "plugin.json").read_text())
-    assert manifest["license"] == SPDX
+    assert manifest.get("license") == SPDX, "proof9 plugin.json has no Apache-2.0 license"
 
 
 def test_readme_badge_names_apache():
@@ -59,7 +61,9 @@ def _tracked_files() -> list[str]:
     return out.splitlines()
 
 
-#: The former license may be named where history is the subject.
+#: The former license may be named where history is the subject. If a vendored
+#: file or dependency metadata ever trips the scan below, add it here with a
+#: one-line reason rather than loosening the pattern.
 _HISTORY = {
     "CHANGELOG.md",
     # This file names the strings it forbids.
@@ -68,6 +72,8 @@ _HISTORY = {
 
 
 def test_no_former_license_named_outside_the_changelog():
+    if not (ROOT / ".git").exists():
+        pytest.skip("not a git checkout (e.g. an sdist): no tracked-file list")
     offenders = []
     for rel in _tracked_files():
         if rel in _HISTORY:
