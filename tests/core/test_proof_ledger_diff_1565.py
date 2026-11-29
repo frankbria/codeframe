@@ -264,6 +264,26 @@ class TestTestsAndFingerprints:
             "test_app", "split the case", "alice",
         )
 
+    def test_a_reasoned_fingerprint_on_an_added_requirement_is_not_weakened(
+        self, repo, ws
+    ):
+        """#1574 review: the ledger's first commit can carry a fingerprint that
+        an earlier, uncommitted `cf proof rebaseline` gave a reason. Relative to
+        <base> the requirement is new, so nothing was weakened."""
+        _commit(repo, "no ledger yet")
+        ledger.save_requirement(ws, _req("REQ-0001", status=ReqStatus.SATISFIED))
+        ledger.save_test_fingerprints(ws, "REQ-0001", [
+            TestFingerprint(test_id="test_app", fingerprint="ccc",
+                            recorded_by="alice", reason="split the case"),
+        ])
+        _commit(repo, "first commit of the ledger")
+
+        diff = diff_ledger(repo)
+        entry = _only(diff, "REQ-0001")
+        assert entry["change"] == "added"
+        assert "rebaseline" not in entry["kinds"]
+        assert diff.failures({"weakened"}) == {}
+
     def test_first_fingerprint_recording_is_not_a_change_of_concern(self, repo, ws):
         ledger.save_requirement(ws, _req("REQ-0001"))
         _commit(repo, "open")
@@ -362,6 +382,25 @@ class TestRevisionsAndSchemas:
         assert diff.to_dict()["head"]["commit"] is None
         assert (repo / DB).read_bytes() == before
 
+    def test_worktree_reads_changes_still_in_the_wal(self, repo, ws):
+        """#1574 review (Codex): the live ledger is read as one SQLite snapshot.
+        A deletion committed to the WAL but not yet checkpointed into state.db
+        must still be seen, or `--fail-on removed` passes on a removal."""
+        ledger.save_requirement(ws, _req("REQ-0001"))
+        _commit(repo, "one")
+        writer = sqlite3.connect(repo / DB)
+        try:
+            writer.execute("PRAGMA journal_mode=WAL")
+            writer.execute("PRAGMA wal_autocheckpoint=0")
+            writer.execute("DELETE FROM proof_requirements")
+            writer.commit()  # in the -wal only; the connection stays open
+            assert (repo / (DB + "-wal")).stat().st_size > 0
+
+            diff = diff_ledger(repo, "HEAD", WORKTREE)
+        finally:
+            writer.close()
+        assert [(e["id"], e["change"]) for e in diff.requirements] == [("REQ-0001", "removed")]
+
     def test_bad_revision_raises(self, repo):
         with pytest.raises(LedgerDiffError, match="unknown revision"):
             diff_ledger(repo, "no-such-rev", "HEAD")
@@ -419,6 +458,25 @@ class TestRevisionsAndSchemas:
         doc = diff_ledger(sub).to_dict()
         assert doc["ledger_path"] == "service/.codeframe/state.db"
         assert doc["summary"]["added"] == 1
+
+
+class TestHandEditedScope:
+    def test_a_bare_string_scope_is_one_entry_not_its_characters(self, repo, ws):
+        ledger.save_requirement(ws, _req("REQ-0001", files=("ab.py",)))
+        _commit(repo, "one")
+        conn = sqlite3.connect(repo / DB)
+        conn.execute(
+            "UPDATE proof_requirements SET scope = ? WHERE id = 'REQ-0001'",
+            ('{"files": "ab.py", "tags": [true, "x"]}',),
+        )
+        conn.commit()
+        conn.close()
+        _commit(repo, "hand edit")
+
+        entry = _only(diff_ledger(repo), "REQ-0001")
+        # files unchanged ("ab.py" either way); the bool is not a tag.
+        assert entry["scope"]["added"] == {"tags": ["x"]}
+        assert "files" not in entry["scope"]["dropped"]
 
 
 class TestParseFailOn:

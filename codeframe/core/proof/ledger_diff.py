@@ -18,7 +18,6 @@ Headless: no Rich, no Typer. The CLI renders :meth:`LedgerDiff.to_dict`.
 from __future__ import annotations
 
 import json
-import shutil
 import sqlite3
 import subprocess
 import tempfile
@@ -149,10 +148,20 @@ def _loads(raw: Any, default: Any) -> Any:
 
 def _norm_scope(raw: Any) -> dict[str, list[str]]:
     data = _loads(raw, {})
-    return {
-        dim: sorted({str(x) for x in data.get(dim) or [] if isinstance(x, (str, int))})
-        for dim in _SCOPE_DIMS
-    }
+    if not isinstance(data, dict):
+        data = {}
+
+    def values(dim: str) -> list:
+        # A hand-edited ledger may hold a bare string: never iterate its
+        # characters. bool is an int subclass and is not a scope entry.
+        v = data.get(dim)
+        if isinstance(v, (str, int)) and not isinstance(v, bool):
+            v = [v]
+        if not isinstance(v, list):
+            return []
+        return [x for x in v if isinstance(x, (str, int)) and not isinstance(x, bool)]
+
+    return {dim: sorted({str(x) for x in values(dim)}) for dim in _SCOPE_DIMS}
 
 
 def _norm_tests(raw: Any) -> list[str]:
@@ -219,6 +228,25 @@ def _read_db(db: Path) -> tuple[dict, dict]:
         conn.close()
 
 
+def _snapshot(live_db: Path, dest: Path) -> None:
+    """Copy the live ledger through one consistent SQLite read transaction.
+
+    Copying ``state.db`` and then its ``-wal`` file is not atomic: a checkpoint
+    between the two copies loses committed changes, so a removal could go
+    unreported. The backup API reads a single snapshot. The source is opened
+    read-only; it is never written or migrated.
+    """
+    src = sqlite3.connect(f"{live_db.resolve().as_uri()}?mode=ro", uri=True)
+    try:
+        out = sqlite3.connect(dest)
+        try:
+            src.backup(out)
+        finally:
+            out.close()
+    finally:
+        src.close()
+
+
 def _load_side(
     top: Path, relpath: str, rev: str, live_db: Path, scratch: Path,
 ) -> _Side:
@@ -228,10 +256,12 @@ def _load_side(
     if rev == WORKTREE:
         side = _Side(rev, None, datetime.now(timezone.utc).date(), live_db.is_file())
         if side.present:
-            shutil.copyfile(live_db, dest)
-            wal = live_db.with_name(live_db.name + "-wal")
-            if wal.is_file():
-                shutil.copyfile(wal, dest.with_name(dest.name + "-wal"))
+            try:
+                _snapshot(live_db, dest)
+            except sqlite3.Error as exc:
+                raise LedgerDiffError(
+                    f"the ledger at {rev} is not a readable SQLite database: {exc}"
+                ) from exc
     else:
         commit = _resolve_commit(top, rev)
         data = _blob(top, commit, relpath)
@@ -255,7 +285,12 @@ def _load_side(
 
 
 def _covers_all(files: list[str]) -> bool:
-    """No files, or the repo root: every changed file is in scope (scope.intersects)."""
+    """No files, or the repo root: every changed file is in scope.
+
+    Mirrors ``scope.intersects``: only ``files`` is compared against a diff;
+    routes, APIs, components and tags are uncomparable and never restrict a
+    match (#922), so they do not make an empty ``files`` any narrower.
+    """
     return not files or any(_normalize(f) == "." for f in files)
 
 
@@ -401,7 +436,9 @@ def _compare(rid: str, base: _Side, head: _Side) -> Optional[dict]:
             kinds.append("fingerprint_moved")
         if any(m["change"] == "dropped" for m in moves):
             kinds.append("fingerprint_dropped")
-    if rebaselines:
+    # Only against a base row: a requirement first committed with a reasoned
+    # fingerprint was not weakened relative to <base>, it did not exist there.
+    if b is not None and rebaselines:
         kinds.append("rebaseline")
 
     waiver = _waiver_entry(b, h, head.as_of)
