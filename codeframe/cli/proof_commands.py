@@ -887,6 +887,174 @@ def rebaseline(
     console.print("  Run [bold]cf proof run[/bold] to check them.")
 
 
+_DIFF_KIND_LABELS = {
+    "status_regressed": "status regressed",
+    "scope_narrowed": "scope narrowed",
+    "scope_widened": "scope widened",
+    "test_changed": "named tests changed",
+    "fingerprint_moved": "test body changed",
+    "fingerprint_dropped": "test fingerprint dropped",
+    "rebaseline": "rebaselined",
+    "waiver_added": "waiver added",
+    "waiver_changed": "waiver changed",
+    "waiver_removed": "waiver removed",
+    "waiver_expired": "waiver expired",
+}
+
+
+def _side_label(side: dict) -> str:
+    commit = side.get("commit")
+    label = escape(side["rev"])
+    return f"{label} ({commit[:8]})" if commit else f"{label} (working tree)"
+
+
+def _scope_words(changes: dict, sign: str) -> list[str]:
+    return [
+        f"{sign}{escape(item)}"
+        for dim in sorted(changes)
+        for item in changes[dim]
+    ]
+
+
+def _print_diff_entry(entry: dict) -> None:
+    rid, title = escape(entry["id"]), escape(entry["title"])
+    if entry["change"] == "added":
+        console.print(f"  [green]+ {rid}[/green]  {title}  ({escape(entry['status']['to'])})")
+    elif entry["change"] == "removed":
+        console.print(f"  [red]- {rid}[/red]  {title}  [red]removed[/red]")
+        return
+    else:
+        console.print(f"  [yellow]~ {rid}[/yellow]  {title}")
+    status = entry["status"]
+    if status and entry["change"] == "changed":
+        note = " [red](regressed)[/red]" if "status_regressed" in entry["kinds"] else ""
+        console.print(f"      status: {escape(status['from'])} → {escape(status['to'])}{note}")
+    scope = entry["scope"]
+    if scope:
+        direction = " and ".join(
+            word for word, on in (("narrowed", scope["narrowed"]), ("widened", scope["widened"])) if on
+        ) or "changed"
+        words = _scope_words(scope["dropped"], "-") + _scope_words(scope["added"], "+")
+        console.print(f"      scope {direction}: {' '.join(words)}")
+    tests = entry["tests"]
+    if tests:
+        words = [f"-{escape(t)}" for t in tests["removed"]] + [f"+{escape(t)}" for t in tests["added"]]
+        console.print(f"      named tests: {' '.join(words)}")
+    for fp in entry["fingerprints"]:
+        if fp["change"] == "moved":
+            console.print(f"      test body changed: {escape(fp['test_id'])}")
+        elif fp["change"] == "dropped":
+            console.print(f"      [red]test fingerprint dropped:[/red] {escape(fp['test_id'])}")
+    for rb in entry["rebaselines"]:
+        by = f" by {escape(rb['recorded_by'])}" if rb["recorded_by"] else ""
+        console.print(f"      rebaselined {escape(rb['test_id'])}{by}: {escape(rb['reason'])}")
+    waiver = entry["waiver"]
+    if waiver:
+        current = waiver["to"] or waiver["from"] or {}
+        details = [escape(current.get("reason", ""))]
+        if current.get("expires"):
+            details.append(f"expires {escape(str(current['expires']))}")
+        if current.get("approved_by"):
+            details.append(f"approved by {escape(current['approved_by'])}")
+        if waiver["change"]:
+            fields = (
+                f" ({', '.join(waiver['changed_fields'])})" if waiver["changed_fields"] else ""
+            )
+            console.print(f"      waiver {waiver['change']}{fields}: {'; '.join(details)}")
+        if waiver["expired"]:
+            console.print(
+                f"      [red]waiver expired[/red] {escape(str(current.get('expires')))} "
+                "(still marked waived)"
+            )
+
+
+def _print_diff(doc: dict) -> None:
+    console.print(
+        f"[bold]Ledger diff[/bold] {_side_label(doc['base'])} → {_side_label(doc['head'])}"
+    )
+    if doc["ledger_deleted"]:
+        console.print(
+            f"[red]Ledger deleted at {escape(doc['head']['rev'])}:[/red] "
+            "every requirement is reported as removed."
+        )
+    elif doc["ledger_created"]:
+        console.print(f"No ledger at {escape(doc['base']['rev'])}: every requirement is new.")
+    elif not doc["base"]["ledger_present"]:
+        console.print("No ledger at either revision.")
+        return
+    if not doc["requirements"]:
+        console.print("No requirement changes.")
+        return
+    for entry in doc["requirements"]:
+        _print_diff_entry(entry)
+    summary = doc["summary"]
+    console.print(
+        f"\n{summary['added']} added, {summary['removed']} removed, "
+        f"{summary['changed']} changed"
+    )
+
+
+@proof_app.command("diff")
+@_json_capable
+def diff_cmd(
+    base: str = typer.Argument("HEAD~1", help="Base git revision"),
+    head: str = typer.Argument(
+        "HEAD", help="Head git revision, or WORKTREE for the ledger on disk",
+    ),
+    fail_on: Optional[str] = typer.Option(
+        None, "--fail-on",
+        help="Exit 1 if any of these kinds appear: removed, waived, weakened (comma list)",
+    ),
+    repo_path: Optional[Path] = typer.Option(
+        None, "--workspace", "-w", help="Workspace path",
+    ),
+    as_json: bool = typer.Option(False, "--json", help=JSON_HELP),
+) -> None:
+    """Show how the requirement ledger changed between two git revisions.
+
+    Reports requirements added and removed, status changes, scope narrowed or
+    widened, named tests swapped or their bodies changed, rebaselines, and
+    waivers added, changed or expired. Reads each revision's committed
+    `.codeframe/state.db` into a temporary copy; neither ledger is written.
+
+    Exit codes: 0 diff shown; 1 a --fail-on kind was found; 2 could not run
+    (bad revision, not a git repository, unreadable ledger).
+
+    Example:
+        codeframe proof diff
+        codeframe proof diff main HEAD --fail-on removed,weakened
+        codeframe proof diff HEAD WORKTREE --json
+    """
+    from codeframe.core.proof.ledger_diff import (
+        LedgerDiffError,
+        diff_ledger,
+        find_workspace_root,
+        parse_fail_on,
+    )
+
+    try:
+        kinds = parse_fail_on(fail_on)
+        root = repo_path if repo_path is not None else find_workspace_root(Path.cwd())
+        diff = diff_ledger(root, base, head)
+    except (LedgerDiffError, ValueError) as e:
+        print_error(e)
+        raise typer.Exit(2)
+
+    doc = diff.to_dict(kinds)
+    if as_json:
+        _emit(doc)
+    else:
+        _print_diff(doc)
+    failed = doc["failed_on"]
+    if failed:
+        if not as_json:
+            for kind, ids in sorted(failed.items()):
+                console.print(
+                    f"[red]--fail-on {kind}:[/red] {', '.join(escape(i) for i in ids)}"
+                )
+        raise typer.Exit(1)
+
+
 @proof_app.command("export")
 def export(
     fmt: str = typer.Option("html", "--format", "-f", help="json, html or pdf"),
