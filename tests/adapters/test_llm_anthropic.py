@@ -20,7 +20,7 @@ def _provider() -> AnthropicProvider:
 
 @pytest.mark.parametrize("temperature", [0.0, 0.7])
 def test_complete_sends_no_temperature(monkeypatch, temperature):
-    """No temperature, top-level or in ``extra_body``, for any model.
+    """No temperature, and no ``extra_body`` to smuggle one in, for any model.
 
     anthropic 2.x pins API 2026-10-21, which rejects sampling parameters on
     every model; this retired the #767 "0.0 must reach the API" invariant for
@@ -38,7 +38,7 @@ def test_complete_sends_no_temperature(monkeypatch, temperature):
 
     kwargs = fake_client.messages.create.call_args.kwargs
     assert "temperature" not in kwargs
-    assert "temperature" not in kwargs.get("extra_body", {})
+    assert "extra_body" not in kwargs
 
 
 @pytest.mark.parametrize("temperature", [0.0, 0.7])
@@ -62,7 +62,7 @@ async def test_async_complete_sends_no_temperature(monkeypatch, temperature):
     )
 
     assert "temperature" not in _create.captured
-    assert "temperature" not in _create.captured.get("extra_body", {})
+    assert "extra_body" not in _create.captured
 
 
 @pytest.mark.parametrize("temperature", [0.0, 0.7])
@@ -79,4 +79,4 @@ def test_stream_sends_no_temperature(temperature):
 
     kwargs = fake_client.messages.stream.call_args.kwargs
     assert "temperature" not in kwargs
-    assert "temperature" not in kwargs.get("extra_body", {})
+    assert "extra_body" not in kwargs
