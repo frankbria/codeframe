@@ -468,6 +468,7 @@ def run(
             description=None if results else diagnostics.describe(),
             changed_tests=diagnostics.changed_tests,
             unfingerprinted=diagnostics.unfingerprinted,
+            baselined=diagnostics.baselined,
         ))
 
     def _stop_nothing_verified() -> None:
@@ -619,6 +620,15 @@ def run(
             "could not be located statically, so a later weakening of "
             f"{'it' if len(names) == 1 else 'them'} will not be caught (pytest still judges "
             f"{'it' if len(names) == 1 else 'them'})."
+        )
+
+    for req_id, names in diagnostics.baselined.items():
+        console.print(
+            f"\n[yellow]{escape(req_id)}:[/yellow] {', '.join(escape(n) for n in names)} "
+            "fingerprinted for the first time on an already-satisfied requirement, "
+            "so the record trusts the test as it is now. If it may have been "
+            "weakened, restore it, then "
+            f"[bold]cf proof rebaseline {escape(req_id)} --reason \"...\"[/bold]"
         )
 
     if any_failed:

@@ -96,6 +96,12 @@ class ProofRunDiagnostics:
     #: statically, so have no recorded body: pytest still judges them, but a
     #: later weakening goes unseen. Shown so a partial guard is not silent.
     unfingerprinted: dict[str, list[str]] = field(default_factory=dict)
+    #: Named tests whose body was recorded for the first time on a requirement
+    #: that was already SATISFIED when the run began — one satisfied before
+    #: fingerprinting existed, or whose test could not be located until now
+    #: (#1575). That first record trusts the body as it is today, so a test
+    #: weakened before this run is the baseline, not a failure.
+    baselined: dict[str, list[str]] = field(default_factory=dict)
 
     @property
     def reason(self) -> EmptyReason:
@@ -473,7 +479,7 @@ def _test_drift(
 
 def _record_test_bodies(
     workspace: Workspace, req, recorded: dict[str, TestFingerprint], index: TestIndex
-) -> list[str]:
+) -> tuple[list[str], list[str]]:
     """Record the body of each named test not yet recorded, once ``req`` passes.
 
     Never replaces an existing record's fingerprint: a run that re-baselined
@@ -482,11 +488,12 @@ def _record_test_bodies(
     existing record still matches but its test now lives in other files (a
     helper moved into a new module), the files are refreshed and everything
     else kept, so the next scoped run checks the files the test is in now
-    rather than the ones it left (#1553). Returns the names it could not
-    locate.
+    rather than the ones it left (#1553). Returns ``(missing, first)``: the
+    names it could not locate, and the names recorded for the first time.
     """
     new = []
     missing: list[str] = []
+    first: list[str] = []
     for name in _obligation_test_ids(req):
         if name in recorded:
             record = recorded[name]
@@ -502,9 +509,9 @@ def _record_test_bodies(
             # Defined in a way static analysis cannot follow (generated, or a
             # file pytest's default patterns do not name). The pytest verdict
             # still guards it; only weakening goes unseen.
-            logger.info("REQ %s: test %s could not be fingerprinted", req.id, name)
             missing.append(name)
             continue
+        first.append(name)
         new.append(TestFingerprint(
             test_id=name,
             fingerprint=located.fingerprint,
@@ -514,7 +521,33 @@ def _record_test_bodies(
     ledger.save_test_fingerprints(workspace, req.id, new)
     for fp in new:
         recorded[fp.test_id] = fp
-    return missing
+    return missing, first
+
+
+def _warn_unfingerprinted(req_id: str, names: list[str]) -> None:
+    """A partial fingerprint is a partial guard; say so on every run (#1575)."""
+    logger.warning(
+        "REQ %s: %d named test(s) could not be fingerprinted: %s. pytest still "
+        "judges them, but a later weakening of their body will not be caught.",
+        req_id, len(names), ", ".join(names),
+    )
+
+
+def _warn_baselined(req_id: str, names: list[str]) -> None:
+    """The first-satisfaction window, made visible (#1575).
+
+    A requirement satisfied before its tests were fingerprinted (before #1552,
+    or while a test could not be located) gets its record at its next passing
+    run, and that record trusts the body the test has then: a weakening made
+    in between becomes the baseline. Only the operator can tell, so tell them.
+    """
+    logger.warning(
+        "REQ %s: recorded a first fingerprint for %s, although the requirement "
+        "was already satisfied. That record trusts the test body as it is now; "
+        "if it may have been weakened since the requirement was satisfied, "
+        "review it, restore it, and run cf proof rebaseline %s --reason \"...\".",
+        req_id, ", ".join(names), req_id,
+    )
 
 
 def _report_scope_skipped(run_id: str, skipped: list[str]) -> None:
@@ -795,14 +828,20 @@ def run_proof_with_diagnostics(
                 # an unverifiable obligation leaves it OPEN (and waivable).
                 all_passed = all(o == GateOutcome.PASSED for _, o in req_results)
                 if all_passed and len(req_results) == len(req.obligations):
+                    # Read before mark_satisfied, which sets it.
+                    was_satisfied = req.status == ReqStatus.SATISFIED
                     # mark_satisfied stamps satisfied_at, which the ledger column
                     # and the API field never carried before (#923).
                     ledger.mark_satisfied(workspace, req)
-                    missing = _record_test_bodies(
+                    missing, first = _record_test_bodies(
                         workspace, req, fingerprints.setdefault(req.id, {}), index
                     )
                     if missing:
                         diagnostics.unfingerprinted[req.id] = missing
+                        _warn_unfingerprinted(req.id, missing)
+                    if first and was_satisfied:
+                        diagnostics.baselined[req.id] = first
+                        _warn_baselined(req.id, first)
                 elif req.status == ReqStatus.SATISFIED and any(
                     o == GateOutcome.FAILED for _, o in req_results
                 ):

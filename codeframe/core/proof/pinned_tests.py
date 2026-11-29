@@ -20,7 +20,8 @@ This module closes both halves of that gap without running anything:
   later run fails the requirement when the body no longer matches.
   ``cf proof rebaseline`` is the recorded way to accept an intended change.
 
-Everything here is static: ``ast`` over the files, ``git show`` for ``HEAD``.
+Everything here is static: ``ast`` over the files, one ``git cat-file --batch``
+for ``HEAD`` (``git show`` where it cannot answer).
 Anything it cannot read or resolve makes a requirement *more* in scope, never
 less.
 """
@@ -38,7 +39,9 @@ import posixpath
 import re
 import shlex
 import subprocess
+import threading
 import tomllib
+import weakref
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, Optional
@@ -564,6 +567,107 @@ def _def_digest(node: ast.AST, context: tuple = ()) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+class _CatFile:
+    """One ``git cat-file --batch`` process answering ``HEAD:<path>`` reads (#1575).
+
+    A scan reads many files at ``HEAD``, and a ``git show`` each cost one
+    subprocess. This keeps one process per :class:`_Sources` and gives the same
+    answers: the blob's text, or ``None`` where ``git show`` would exit
+    non-zero. Anything it cannot answer exactly — a broken or hung process, a
+    reply it does not recognise, an object that is not a blob, a path the
+    line protocol cannot carry — returns :data:`_CatFile.UNKNOWN`, and the
+    caller asks ``git show``. A failure here therefore never reads as an
+    absent file, which would take the file out of scope.
+    """
+
+    UNKNOWN = object()
+    TIMEOUT = 30
+
+    def __init__(self, repo_root: Path):
+        self.root = repo_root
+        self._proc: Optional[subprocess.Popen] = None
+        self._broken = False
+
+    def _start(self) -> Optional[subprocess.Popen]:
+        if self._proc is None and not self._broken:
+            try:
+                self._proc = subprocess.Popen(
+                    ["git", "cat-file", "--batch"], cwd=self.root,
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                )
+            except (OSError, ValueError) as exc:
+                logger.debug("git cat-file --batch did not start: %s", exc)
+                self._broken = True
+                return None
+            weakref.finalize(self, _CatFile._stop, self._proc)
+        return self._proc
+
+    @staticmethod
+    def _stop(proc: subprocess.Popen) -> None:
+        try:
+            if proc.stdin:
+                proc.stdin.close()
+            proc.wait(timeout=5)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            try:
+                proc.kill()
+            except OSError:  # already reaped; runs from a finalizer, never raise
+                pass
+        finally:
+            if proc.stdout:
+                proc.stdout.close()
+
+    def _fail(self, rel: str, why: object) -> object:
+        logger.debug("git cat-file --batch failed on HEAD:%s (%s); using git show", rel, why)
+        self._broken = True
+        if self._proc is not None:
+            try:
+                self._proc.kill()
+            except OSError:
+                pass
+            _CatFile._stop(self._proc)
+        return _CatFile.UNKNOWN
+
+    def read(self, rel: str) -> object:
+        # The protocol is one name per line, and git strips a trailing CR.
+        if any(c in rel for c in "\n\r\0"):
+            return _CatFile.UNKNOWN
+        proc = self._start()
+        if proc is None:
+            return _CatFile.UNKNOWN
+        # A hung process is killed, which ends the read below with EOF.
+        timer = threading.Timer(self.TIMEOUT, proc.kill)
+        timer.start()
+        try:
+            # Encoded as subprocess encodes the ``git show`` argument.
+            proc.stdin.write(b"HEAD:" + os.fsencode(rel) + b"\n")
+            proc.stdin.flush()
+            header = proc.stdout.readline()
+            if not header.endswith(b"\n"):
+                return self._fail(rel, "no reply")
+            if header.endswith((b" missing\n", b" ambiguous\n")):
+                # What makes ``git show`` exit non-zero: usual for a file new
+                # since HEAD. The name is echoed first and may hold spaces.
+                logger.debug("git cat-file: %s", header.decode("utf-8", errors="replace").strip())
+                return None
+            fields = header.split()
+            if len(fields) != 3 or not fields[2].isdigit():
+                return self._fail(rel, header)
+            size = int(fields[2])
+            data = proc.stdout.read(size + 1)
+            if len(data) != size + 1 or not data.endswith(b"\n"):
+                return self._fail(rel, "short read")
+        except (OSError, ValueError) as exc:
+            return self._fail(rel, exc)
+        finally:
+            timer.cancel()
+        if fields[1] != b"blob":
+            # ``git show`` renders a tree or a commit; leave that to it.
+            return _CatFile.UNKNOWN
+        return data[:-1].decode("utf-8", errors="replace")
+
+
 class _Sources:
     """Cached reads of repo files, from the working tree or ``HEAD``."""
 
@@ -580,6 +684,7 @@ class _Sources:
         self.import_mode = import_mode
         self._text: dict[tuple[str, str], Optional[str]] = {}
         self._parsed: dict[tuple[str, str], Optional[dict[str, list[_Binding]]]] = {}
+        self._cat_file = _CatFile(repo_root)
 
     def text(self, rel: str, version: str) -> Optional[str]:
         key = (rel, version)
@@ -593,6 +698,13 @@ class _Sources:
                 return (self.root / rel).read_text(encoding="utf-8", errors="replace")
             except (OSError, ValueError):
                 return None
+        text = self._cat_file.read(rel)
+        if text is _CatFile.UNKNOWN:
+            return self._git_show(rel)
+        return text
+
+    def _git_show(self, rel: str) -> Optional[str]:
+        """One ``git show HEAD:<rel>``: the reference :class:`_CatFile` matches."""
         try:
             result = subprocess.run(
                 ["git", "show", f"HEAD:{rel}"],

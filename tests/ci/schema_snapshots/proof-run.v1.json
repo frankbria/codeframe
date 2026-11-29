@@ -1,4 +1,9 @@
 {
+  "baselined": {"required": true, "type": ["array"]},
+  "baselined[]": {"required": true, "type": ["object"]},
+  "baselined[].req_id": {"required": true, "type": ["string"]},
+  "baselined[].tests": {"required": true, "type": ["array"]},
+  "baselined[].tests[]": {"required": true, "type": ["string"]},
   "changed_tests": {"required": true, "type": ["array"]},
   "changed_tests[]": {"required": true, "type": ["object"]},
   "changed_tests[].req_id": {"required": true, "type": ["string"]},

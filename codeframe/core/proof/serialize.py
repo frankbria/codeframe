@@ -195,12 +195,16 @@ def run_document(
     description: Optional[str],
     changed_tests: Optional[dict[str, list[str]]] = None,
     unfingerprinted: Optional[dict[str, list[str]]] = None,
+    baselined: Optional[dict[str, list[str]]] = None,
 ) -> dict:
     """``changed_tests``: named tests whose body no longer matches the one
     recorded when the requirement was accepted (#1551) — they failed although
     pytest passed them. ``unfingerprinted``: named tests of a requirement the run
     satisfied that could not be located statically, so a later weakening
-    will not be caught. Both are ``req_id -> [test names]`` as the runner
+    will not be caught. ``baselined``: named tests whose first fingerprint
+    this run recorded on a requirement that was already satisfied (#1575), so
+    the record trusts the body as it is now. All three are
+    ``req_id -> [test names]`` as the runner
     reports them, emitted as ``[{"req_id", "tests"}]`` sorted by ``req_id``.
     """
     requirements = []
@@ -237,6 +241,7 @@ def run_document(
         "requirements": requirements,
         "changed_tests": _per_requirement(changed_tests),
         "unfingerprinted": _per_requirement(unfingerprinted),
+        "baselined": _per_requirement(baselined),
     }
 
 

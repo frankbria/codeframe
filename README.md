@@ -317,7 +317,8 @@ Published deliberately. Extended rather than quietly shortened.
   cannot be fingerprinted; the pytest verdict still guards it, but a weakened body there
   goes unseen. A requirement satisfied before this check existed gets
   its fingerprint at its next passing run, and that first record trusts the body
-  the test has then. `cf proof rebaseline` is an audited path, not a barrier: it
+  the test has then; the run warns when it records one, and on every run whose
+  fingerprint is partial. `cf proof rebaseline` is an audited path, not a barrier: it
   records who accepted a changed test and why, like a waiver, and anyone who can
   run `cf` can run it. The merge gate counts a test-only change only for a
   requirement that is already open; catching the edit itself is the pre-commit

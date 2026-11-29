@@ -245,7 +245,11 @@ only the code it protects, and the run fails if a named test was deleted, skippe
 or had its body rewritten. Docstring and formatting changes do not count. When the
 change is intended, record it with `cf proof rebaseline <id> --reason "..."`; the
 reason and your user name are stored. Helpers and fixtures the test calls are not
-fingerprinted.
+fingerprinted. The run warns when a guard is weaker than that (#1575): when a named
+test cannot be fingerprinted (pytest still judges it, but a weakened body goes
+unseen), and when it records the first fingerprint of a requirement that was already
+satisfied (one satisfied before this check existed). That first record trusts the test
+as it is then, so review it, and restore it if it was weakened in the meantime.
 
 **Diff the ledger between revisions (#1565).** The ledger is a SQLite file, so a
 pull-request diff cannot show that a requirement was removed, narrowed or
@@ -305,7 +309,10 @@ longer matches the one recorded when the requirement was accepted, which fail
 even though pytest passed them (restore them, or `cf proof rebaseline`). It
 also lists `unfingerprinted`: named tests of a requirement the run satisfied that
 could not be located statically, so a later weakening of them will not be
-caught. Both are lists of `{"req_id": "REQ-0001", "tests": ["test_name", ...]}`,
+caught. And `baselined`: named tests whose first fingerprint the run recorded
+on a requirement that was already satisfied, so the record trusts the body as it
+is now (review it; `cf proof rebaseline` if it was weakened). All three are lists
+of `{"req_id": "REQ-0001", "tests": ["test_name", ...]}`,
 one entry per requirement, sorted by `req_id`, and empty when there is nothing
 to report.
 
