@@ -34,36 +34,22 @@ _LEGACY_SHAPE = re.compile(
 )
 
 
-def _accepts_sampling(model: str) -> bool:
-    """Whether ``model`` takes ``thinking.budget_tokens`` (the legacy shape).
-
-    The name predates the SDK 2.x migration, when this also decided whether
-    ``temperature`` was sent. It no longer does: see ``_sampling``.
-    """
+def _takes_thinking_budget(model: str) -> bool:
+    """Whether ``model`` takes ``thinking.budget_tokens`` (the legacy shape)."""
     return bool(_LEGACY_SHAPE.search(model))
 
 
-def _sampling(model: str, temperature: float) -> dict:
-    """The ``extra_body`` for a request: always empty since the SDK 2.x migration.
-
-    anthropic 2.x pins API version 2026-10-21, under which ``temperature``,
-    ``top_p`` and ``top_k`` are rejected with a 400 on *every* model — the
-    Claude 3 / 4.x models that used to take them included. So no sampling
-    parameter is sent at all, and ``temperature`` is accepted by the provider
-    methods only to keep the ``LLMProvider`` interface stable for callers and
-    the other providers.
-
-    This retires the #767 invariant ("temperature=0.0 is a real request for
-    deterministic sampling") for Anthropic: there is no way left to ask for
-    it. The OpenAI-compatible provider still honours it.
-
-    Kept as a function (rather than inlining ``{}``) so the wire guard in
-    test_sdk_kwargs_guard_614.py has one place that decides what goes in
-    ``extra_body``, and so a future API version that accepts a sampling
-    control again has an obvious home.
-    """
-    del model, temperature  # accepted for interface stability; see above
-    return {}
+# No sampling parameter is ever sent (#1559, #1560). anthropic 2.x pins API
+# version 2026-10-21, under which ``temperature``, ``top_p`` and ``top_k`` are
+# rejected with a 400 on *every* model — the Claude 3 / 4.x models that used to
+# take them included. The provider methods still accept ``temperature`` only to
+# keep the ``LLMProvider`` interface stable for callers and the other providers.
+#
+# This retires the #767 invariant ("temperature=0.0 is a real request for
+# deterministic sampling") for Anthropic: there is no way left to ask for it.
+# The OpenAI-compatible provider still honours it. Nothing goes in
+# ``extra_body`` either; the wire tests in test_sdk_kwargs_guard_614.py pin
+# what actually reaches the request body.
 
 
 class AnthropicProvider(LLMProvider):
@@ -153,7 +139,7 @@ class AnthropicProvider(LLMProvider):
             tools: Available tools for the model to use
             max_tokens: Maximum tokens to generate
             temperature: Ignored. API 2026-10-21 rejects sampling
-                parameters on every model (see ``_sampling``).
+                parameters on every model (see the note above the class).
             system: System prompt
 
         Returns:
@@ -168,7 +154,6 @@ class AnthropicProvider(LLMProvider):
             "messages": self._convert_messages(messages),
         }
 
-        kwargs["extra_body"] = _sampling(model, temperature)
 
         if system:
             kwargs["system"] = system
@@ -203,6 +188,9 @@ class AnthropicProvider(LLMProvider):
     ) -> LLMResponse:
         """True async completion via AsyncAnthropic.
 
+        ``temperature`` is ignored: API 2026-10-21 rejects sampling parameters
+        on every model (see the note above the class).
+
         Raises LLMAuthError / LLMRateLimitError / LLMConnectionError on failure.
         """
         from anthropic import AsyncAnthropic
@@ -220,7 +208,6 @@ class AnthropicProvider(LLMProvider):
             "max_tokens": max_tokens,
             "messages": self._convert_messages(messages),
         }
-        kwargs["extra_body"] = _sampling(model, temperature)
         if system:
             kwargs["system"] = system
         if tools:
@@ -287,7 +274,7 @@ class AnthropicProvider(LLMProvider):
         # Current models take adaptive thinking (interleaved by default) and
         # reject a fixed budget (#1267).
         use_thinking = extended_thinking and max_tokens > 1024
-        if use_thinking and not _accepts_sampling(model):
+        if use_thinking and not _takes_thinking_budget(model):
             kwargs["thinking"] = {"type": "adaptive"}
         elif use_thinking:
             kwargs["betas"] = ["interleaved-thinking-2025-05-14"]
@@ -398,7 +385,7 @@ class AnthropicProvider(LLMProvider):
             purpose: Purpose of call (for model selection)
             max_tokens: Maximum tokens to generate
             temperature: Ignored. API 2026-10-21 rejects sampling
-                parameters on every model (see ``_sampling``).
+                parameters on every model (see the note above the class).
             system: System prompt
 
         Yields:
@@ -412,7 +399,6 @@ class AnthropicProvider(LLMProvider):
             "messages": self._convert_messages(messages),
         }
 
-        kwargs["extra_body"] = _sampling(model, temperature)
 
         if system:
             kwargs["system"] = system
