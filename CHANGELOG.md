@@ -24,6 +24,15 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ### Added
 
+- **`cf proof diff [<base>] [<head>]` (#1565)**: a readable diff of the
+  requirement ledger between two git revisions (default `HEAD~1 HEAD`; `WORKTREE`
+  as `<head>` means the ledger on disk). Reports requirements added and removed
+  (including one deleted straight from the SQLite file), status changes, scope
+  narrowed or widened, named tests changed or their fingerprints moved,
+  rebaselines, and waivers added, changed or expired as of `<head>`. A missing
+  ledger at either side is reported, not a crash. `--json` emits a
+  `schema_version: 1` document; `--fail-on removed,waived,weakened` exits 1 when
+  one is found, and 2 means the diff could not run.
 - The refused-commit demo GIF in the README, with the scripts that record it
   under `scripts/demo/refused-commit/`.
 

@@ -209,6 +209,7 @@ cf proof show <id>                    # Requirement detail and evidence
 cf proof waive <id> --reason "..."    # Waive with a justification
 cf proof rebaseline <id> --reason "..."  # Accept an intended edit to a requirement's test
 cf proof export --format pdf          # Evidence report: html (default), json or pdf
+cf proof diff [<base>] [<head>]       # How the ledger changed between two revisions (default HEAD~1 HEAD)
 
 cf review                             # Run verification gates on the working tree
 cf checkpoint create "milestone"      # Snapshot task state
@@ -246,8 +247,35 @@ change is intended, record it with `cf proof rebaseline <id> --reason "..."`; th
 reason and your user name are stored. Helpers and fixtures the test calls are not
 fingerprinted.
 
-**Machine-readable output.** `run`, `list`, `status`, `show`, `capture` and
-`ratchet` take `--json`: stdout then holds one JSON document, and progress,
+**Diff the ledger between revisions (#1565).** The ledger is a SQLite file, so a
+pull-request diff cannot show that a requirement was removed, narrowed or
+waived. `cf proof diff <base> <head>` reads `.codeframe/state.db` as committed
+at each revision (into a temporary copy; neither ledger is opened in place or
+written) and reports, per requirement: added or removed; status changed
+(`satisfied` to anything else is a regression); scope narrowed or widened
+(files, routes, APIs, components or tags added or dropped; going from no files,
+which covers every change, to some files is narrowing); named tests changed or
+a test's recorded body (fingerprint) moved or dropped; a rebaseline recorded;
+and a waiver added, changed (reason, expiry, approver) or removed, or expired
+as of `<head>` (the head commit's date). The defaults are `HEAD~1 HEAD`. Pass
+`WORKTREE` as `<head>` to compare against the ledger on disk, e.g.
+`cf proof diff HEAD WORKTREE` (a branch literally named `WORKTREE` is still
+reachable as `refs/heads/WORKTREE`). A ledger missing at `<base>` reports every
+requirement as added; one missing at `<head>` is reported as deleted, with every
+requirement removed. `.codeframe/` ignores itself, so the ledger is only in a
+revision if it was committed with `git add -f .codeframe/state.db`.
+
+`--fail-on removed,waived,weakened` (any comma-separated subset) turns it into a
+check. `removed` matches a removed requirement; `waived` a requirement waived at
+`<head>` whose waiver is new or changed; `weakened` a narrowed scope, a dropped
+named test, a moved or dropped test fingerprint, a status regressed from
+`satisfied`, or a rebaseline. Exit codes: `0` the diff was shown, `1` a
+`--fail-on` kind was found, `2` it could not run (unknown revision, not a git
+repository, an unreadable ledger, an unknown `--fail-on` kind). `--json` prints
+a document with `schema_version: 1`.
+
+**Machine-readable output.** `run`, `list`, `status`, `show`, `capture`,
+`ratchet` and `diff` take `--json`: stdout then holds one JSON document, and progress,
 warnings, errors and prompts go to stderr. Exit codes are the same as without
 it, and a command that fails before it has a result prints nothing on stdout.
 A run reports `passed` (obligations ran and none failed), `failed` (one
