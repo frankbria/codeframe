@@ -384,7 +384,7 @@ jobs:
   # deliberately does not need it.
   report-scheduled-failure:
     name: Report scheduled failure
-    needs: [test-summary, e2e-backend-tests]
+    needs: [test-summary, e2e-backend-tests, backend-tests-newest-python]
     if: failure() && github.event_name == 'schedule'
     uses: ./.github/workflows/scheduled-failure-issue.yml
     permissions:

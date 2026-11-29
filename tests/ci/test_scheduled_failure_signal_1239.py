@@ -27,7 +27,9 @@ WORKFLOWS = Path(__file__).resolve().parents[2] / ".github" / "workflows"
 SHARED = "scheduled-failure-issue.yml"
 JOB = "report-scheduled-failure"
 CALLERS = {
-    "test.yml": ["test-summary", "e2e-backend-tests"],
+    # backend-tests-newest-python is advisory on PRs (not in test-summary) but
+    # must still raise the nightly issue (#1494).
+    "test.yml": ["test-summary", "e2e-backend-tests", "backend-tests-newest-python"],
     "unlocked-resolution.yml": ["unlocked-install"],
     "engine-smoke.yml": ["contract", "task"],  # #1271
 }

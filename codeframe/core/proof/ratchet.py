@@ -44,6 +44,9 @@ SUITE_TIMEOUT_SECONDS = core_gates.PYTEST_BATCH_TIMEOUT_SECONDS
 # `scope._files_intersect` treats as covering every file (fail closed).
 WHOLE_REPO = "."
 
+#: What coverage prints, then exits 1, when COVERAGE_CORE=ctrace is set but
+#: its C extension is not installed (coverage/core.py).
+_CTRACER_MISSING = "COVERAGE_CORE is 'ctrace' but can't import CTracer"
 _COV_ARGS = ["--cov=.", "--cov-context=test", "--cov-report=", "--cov-fail-under=0"]
 
 
@@ -153,6 +156,12 @@ def run_suite(
                 ) from exc
 
         result = _pytest(_COV_ARGS)
+        if _CTRACER_MISSING in (result.stderr or "") + (result.stdout or ""):
+            # coverage built without its C extension exits rather than fall
+            # back when ctrace is forced. The pure-Python tracer is slower but
+            # records every context just as faithfully, unlike sysmon.
+            env["COVERAGE_CORE"] = "pytrace"
+            result = _pytest(_COV_ARGS)
         per_file = True
         if result.returncode == 4 and "unrecognized arguments: --cov" in (result.stderr or ""):
             per_file = False
