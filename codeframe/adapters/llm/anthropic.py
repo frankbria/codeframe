@@ -154,7 +154,6 @@ class AnthropicProvider(LLMProvider):
             "messages": self._convert_messages(messages),
         }
 
-
         if system:
             kwargs["system"] = system
 
@@ -398,7 +397,6 @@ class AnthropicProvider(LLMProvider):
             "max_tokens": max_tokens,
             "messages": self._convert_messages(messages),
         }
-
 
         if system:
             kwargs["system"] = system
