@@ -21,6 +21,18 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
   An intended change is recorded with the new `cf proof rebaseline <id> --reason
   "..."`. Helpers and fixtures the test calls are not fingerprinted, and the
   README claim now says exactly what is caught.
+- **Pinned-test gaps left after #1551 (#1553).** Deleting the module a pin
+  imports (`from helpers import check as test_total`, then `git rm
+  tests/helpers.py`) now puts a not-yet-fingerprinted requirement in scope: the
+  scope check follows the pin's imports at `HEAD` as well as in the working
+  tree. Moving a recorded test's helper into a new module no longer leaves the
+  record naming the old file: a passing run refreshes the recorded files while
+  keeping the accepted fingerprint, and a scoped run re-reads the recorded pin
+  so a move committed with no run in between still leads to the new module. An
+  import a helper makes is now resolved on the collecting test module's
+  `sys.path`, as pytest does, not the helper's own directory. And the branch
+  that selects a `parametrize` constant (`if FULL: CASES = [1, 2]`) is part of
+  the fingerprint, so flipping `FULL` is drift.
 
 ### Added
 
