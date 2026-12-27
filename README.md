@@ -44,9 +44,12 @@ as easily as it can edit the code, and when a test is inconvenient that is often
 what it edits. A requirement names the test that proves it, and the check before
 each commit fails if that test was deleted, skipped or had its body rewritten,
 even when no other code changed. Changing it on purpose is recorded with
-`cf proof rebaseline` and a reason; releasing the requirement takes a waiver with
-a name, a reason and an expiry date. Helpers and fixtures the test calls are not
-fingerprinted yet (see [What we don't do yet](#what-we-dont-do-yet)).
+`cf proof rebaseline` and a reason; releasing the requirement takes a waiver that
+records a reason and who approved it, with an optional expiry date. Helpers and
+fixtures the test calls are not fingerprinted yet (see
+[What we don't do yet](#what-we-dont-do-yet)). Test fingerprinting and
+`cf proof rebaseline` are on `main` and listed under Unreleased in the
+[changelog](CHANGELOG.md); they are not in 0.9.8 on PyPI.
 
 <p align="center">
   <img src="docs/images/refused-commit.gif" alt="Terminal demo: a change to a flat $5 shipping rate drops free shipping over $50; the git pre-commit hook runs cf proof run, REQ-0001 fails and the commit is refused; the fix keeps free shipping over $50 and the commit is accepted" width="820">
@@ -54,7 +57,9 @@ fingerprinted yet (see [What we don't do yet](#what-we-dont-do-yet)).
 
 A plain git pre-commit hook refuses a commit that brings back a fixed bug
 (cast: [`docs/images/refused-commit.cast`](docs/images/refused-commit.cast);
-[how it was recorded](scripts/demo/refused-commit/README.md)).
+[how it was recorded](scripts/demo/refused-commit/README.md)). `cf` does not
+install that hook: the demo's one-line hook runs `cf proof run`, and you add it
+yourself. Inside Claude Code, the proof9 plugin does the checking instead.
 
 ---
 
@@ -81,7 +86,7 @@ The same CLI also covers the work before the code — requirements discovery, ta
 decomposition, and delegating each task to **Claude Code, Codex, OpenCode,
 Kilocode** or its built-in agent. See [Features](#features).
 
-<!-- Figures rounded DOWN so they stay true as the suite grows (CI on main @ 507c6e0c, 2026-10-28: 6,035 passed, 86.13% coverage, fail_under = 80).
+<!-- Figures rounded DOWN so they stay true as the suite grows (CI on main @ f84480ad, 2026-12-27: 6,243 passed, 86.42% coverage, fail_under = 80).
      Coverage is stated as the floor CI enforces, never the measured value:
      tests/test_lifecycle_gates_948.py holds README.md to fail_under (#948).
      Keep in step with the stats block in site/index.html. -->
@@ -209,6 +214,7 @@ including batch runs over a whole backlog.
 To run the same check on every pull request, see
 [Run the proof check in your own CI](docs/CI.md): a GitHub Actions workflow for
 `cf proof run --full` and `cf proof diff`, and what it does not cover.
+`cf proof diff` is on `main` and not yet in 0.9.8 on PyPI.
 
 <details>
 <summary>Install from source (contributors)</summary>
@@ -241,8 +247,6 @@ uv run cf --help
   severity-tagged ambiguities that you answer to refine the PRD.
 - **Task decomposition** into atomic tasks with a dependency graph, 5 PRD
   templates, 7 task templates, and CPM-based schedule prediction.
-- **GitHub Issues import**: turn a repository's open issues into tasks that
-  link back and close the issue when done.
 
 ### Build
 - **Agent-agnostic execution**: Claude Code, Codex, OpenCode, Kilocode, or the
@@ -384,9 +388,11 @@ flag, then environment, then workspace config, then default.
 ### Privacy and telemetry
 
 Telemetry is **opt-in** and off by default. When enabled it sends the command
-name, duration, exit code, version and OS, never code, prompts, arguments or
-file paths. Control it with `cf config telemetry on|off|status`,
-`CODEFRAME_TELEMETRY=on|off`, or `DO_NOT_TRACK=1`. See [PRIVACY.md](PRIVACY.md).
+name, duration, exit code, version, OS and Python version with a random
+anonymous ID, never code, prompts, arguments or file paths. Crash reports
+(exception class and in-package frames) come under the same opt-in. Control it
+with `cf config telemetry on|off|status`, `CODEFRAME_TELEMETRY=on|off`, or
+`DO_NOT_TRACK=1`. See [PRIVACY.md](PRIVACY.md).
 
 ---
 
